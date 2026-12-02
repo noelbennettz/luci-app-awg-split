@@ -81,11 +81,22 @@ while true; do
 
 	if [ -n "$pick" ]; then
 		FAILS=0
-		if [ "$pick" != "$CURRENT_IFACE" ] || [ "$CURRENT_ENABLED" != "1" ]; then
+		if [ "$CURRENT_ENABLED" != "1" ]; then
+			# Coming back from a total outage. The service was gone, so this is
+			# not a choice between two working tunnels: restore immediately
+			# instead of waiting out recover_after, which only exists to stop a
+			# flapping pair from being swapped every round.
+			apply_state "$pick" 1
+			CURRENT_IFACE=$pick
+			CURRENT_ENABLED=1
+			LAST_SWITCH=$now
+			log "back online via $pick"
+		elif [ "$pick" != "$CURRENT_IFACE" ]; then
+			# Both are alive; only move when the higher-priority one has been
+			# usable for long enough.
 			if [ $((now - LAST_SWITCH)) -ge "$(recover_after)" ]; then
 				apply_state "$pick" 1
 				CURRENT_IFACE=$pick
-				CURRENT_ENABLED=1
 				LAST_SWITCH=$now
 			fi
 		fi
