@@ -1,11 +1,14 @@
 #!/bin/sh
 # Remove an interface and everything that belongs to it: the peer sections that
-# reference it, the interface itself, and the split-routing policy if that
-# interface was the one carrying it. The split list itself is kept: it is the
-# user's work, and a new tunnel can be pointed at it again in one Apply.
+# reference it, the interface itself, its DNS line, and the split-routing policy
+# if that interface was the one carrying it. The split list itself is kept: it is
+# the user's work, and a new tunnel can be pointed at it again in one Apply.
 #
 # Usage: remove.sh awg0
 set -e
+
+# shellcheck source=common.sh
+. /usr/libexec/awg-split/common.sh
 
 NAME=$1
 [ -n "$NAME" ] || { echo "usage: remove.sh <interface>" >&2; exit 2; }
@@ -17,6 +20,12 @@ for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=amneziawg_${NAME
 done
 uci -q delete "network.$NAME" || true
 uci commit network
+# The interface is gone from network, so pbr's whitelist must not keep naming it.
+sync_supported_ifaces
+
+# The DNS line belongs to the connection that carried it.
+uci -q delete "awgsplit.dns_$NAME" 2>/dev/null || true
+uci commit awgsplit
 
 # A policy that names a removed interface makes pbr log "unknown interface" on
 # every start and route nothing, so it goes with the interface. The destination
@@ -41,4 +50,7 @@ if [ "$(uci -q get awgsplit.main.iface)" = "$NAME" ]; then
 fi
 
 ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
+# The connection that was carrying the lookups is gone; converge the resolver
+# now instead of waiting for the next watchdog round.
+/usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
 echo "ok $NAME removed"

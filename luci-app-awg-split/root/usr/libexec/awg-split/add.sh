@@ -6,11 +6,15 @@
 #
 # Usage: add.sh --name awg0 --private-key K [--address A]... [--mtu N]
 #               --peer-key K [--psk K] --endpoint-host H --endpoint-port P
-#               [--allowed-ip A]... [--keepalive N] [--awg option=value]...
+#               [--allowed-ip A]... [--dns IP]... [--keepalive N]
+#               [--awg option=value]...
 set -e
 
+# shellcheck source=common.sh
+. /usr/libexec/awg-split/common.sh
+
 NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=
-ADDRS=""; AIPS=""; AWGS=""
+ADDRS=""; AIPS=""; AWGS=""; DNSS=""
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -24,6 +28,8 @@ while [ $# -gt 0 ]; do
 		--endpoint-host) EHOST=$2; shift 2 ;;
 		--endpoint-port) EPORT=$2; shift 2 ;;
 		--allowed-ip)    AIPS="$AIPS$2
+"; shift 2 ;;
+		--dns)           DNSS="$DNSS$2
 "; shift 2 ;;
 		--keepalive)     KEEP=$2; shift 2 ;;
 		--awg)           AWGS="$AWGS$2
@@ -88,6 +94,25 @@ fi
 uci set "network.$PEERSEC.route_allowed_ips=0"
 
 uci commit network
+
+# pbr only routes through a protocol it recognises as a tunnel, and an
+# amneziawg interface is not one. Rebuilding the whitelist here is what makes a
+# second connection usable before the next Apply.
+sync_supported_ifaces
+
+# The DNS = line is kept with the connection it came from: it is only used while
+# this connection is the one carrying traffic, and a second paste must not
+# overwrite the first one's resolver.
+uci -q delete "awgsplit.dns_$NAME" 2>/dev/null || true
+if [ -n "$DNSS" ]; then
+	[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+	uci set "awgsplit.dns_$NAME=dns"
+	printf '%s' "$DNSS" | while IFS= read -r d; do
+		[ -n "$d" ] || continue
+		uci add_list "awgsplit.dns_$NAME.server=$d"
+	done
+fi
+uci commit awgsplit
 
 # netifd only reads the new sections on reload; without this the interface exists
 # in UCI but not in the network layer, and $NAME has no device yet.

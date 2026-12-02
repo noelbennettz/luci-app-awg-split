@@ -1,5 +1,6 @@
 'use strict';
 'require baseclass';
+'require awg-split.dests as dests';
 
 /*
  * Parser for the two things a user can paste: a vpn:// share link from the
@@ -60,6 +61,21 @@ function cidrProblem(value) {
 
 function splitList(value) {
 	return (value || '').split(/[,\s]+/).filter(function (s) { return s.length > 0; });
+}
+
+/* A DNS line is used by the DNS switch, which hands it to dnsmasq, so what
+ * reaches it has to be a bare address. A name or a prefix is dropped with a
+ * note rather than passed on, where it would fail silently at query time. */
+function checkDns(result) {
+	var kept = [];
+	(result.dns || []).forEach(function (d) {
+		if (dests.isAddress(d))
+			kept.push(d);
+		else
+			result.warnings.push({ message:
+				_('"%s" is not an IP address, so it cannot be used as the DNS server.').format(d) });
+	});
+	result.dns = kept;
 }
 
 function parseConf(text) {
@@ -202,11 +218,8 @@ function parseConf(text) {
 	if (result.addresses.length === 0 && !addressSeen)
 		result.warnings.push({ message:
 			_('No address in [Interface] Address; the tunnel will come up without one.') });
-	/* The router has one resolver; a DNS line in the file is not applied to it.
-	 * Accepting it silently is worse than saying so. */
-	if (result.dns.length)
-		result.warnings.push({ message:
-			_('DNS settings in the file are ignored; the router keeps its own resolver.') });
+
+	checkDns(result);
 
 	return result;
 }
@@ -307,17 +320,13 @@ function parseVpnLink(text) {
 		if (Array.isArray(allowed))
 			result.peer.allowed_ips = allowed.slice();
 	}
-	// The embedded-conf path already warned about DNS; the JSON-only path has
-	// the same gap and must not be quiet about it.
-	if (result.dns.length) {
-		var dnsWarning = _('DNS settings in the file are ignored; the router keeps its own resolver.');
-		var seen = (result.warnings || []).some(function (w) {
-			return w.message === dnsWarning;
-		});
-		if (!seen)
-			result.warnings.push({ message: dnsWarning });
-	}
-	result.warnings = (result.warnings || []).concat(warnings);
+	// The embedded-conf path already checked its DNS line; the JSON-only path
+	// carries the same input and is held to the same rule.
+	checkDns(result);
+	// The JSON-only result was built around this array, so its warnings are
+	// already in place; concatenating again would list every one of them twice.
+	if (result.warnings !== warnings)
+		result.warnings = (result.warnings || []).concat(warnings);
 	return result;
 }
 

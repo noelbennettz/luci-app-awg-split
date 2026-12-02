@@ -44,4 +44,17 @@ if [ "$applied" = 1 ] && command -v jsonfilter >/dev/null 2>&1 && \
 	[ "$errs" -gt 0 ] && applied=0
 fi
 
-printf '{"running":%d,"rules":%d,"applied":%d}\n' "$running" "$rules" "$applied"
+# Are the router's own name lookups going through the tunnel right now? Both
+# halves have to be in place: a resolver server installed on dnsmasq, and a
+# kernel route to it via the connection dns.sh picked.
+dns=0
+dns_iface=$(uci -q get awgsplit.dns.iface 2>/dev/null || true)
+dns_server=$(uci -q get awgsplit.dns.server 2>/dev/null | awk '{print $1}')
+if [ -n "$dns_iface" ] && [ -n "$dns_server" ] && \
+	[ "$(uci -q get dhcp.@dnsmasq[0].noresolv 2>/dev/null || true)" = '1' ] && \
+	ip route get "$dns_server" 2>/dev/null | grep -q "dev $dns_iface"; then
+	dns=1
+fi
+
+printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d}\n' \
+	"$running" "$rules" "$applied" "$dns"

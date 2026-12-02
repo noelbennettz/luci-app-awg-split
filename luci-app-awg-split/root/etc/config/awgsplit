@@ -3,5 +3,9 @@
 config global 'main'
 	option mode 'split'
 	option iface ''
+	# Send the router's own name lookups through the tunnel. On by default: a
+	# VPN that still resolves names on the WAN leaks more than the traffic it
+	# was meant to protect. dns.sh turns it off by itself when no tunnel works.
+	option dns_tunnel '1'
 
 config rule 'rules'

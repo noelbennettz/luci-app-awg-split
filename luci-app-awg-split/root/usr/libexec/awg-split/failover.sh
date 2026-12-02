@@ -1,13 +1,12 @@
 #!/bin/sh
 # shellcheck disable=SC3043  # 'local' is part of busybox ash, which is what OpenWrt runs
 # Keep the split-routing policy pointed at the first tunnel that is actually
-# alive.
+# alive, and keep the router's name lookups on the same connection.
 #
-# Health is the handshake age alone. That is the one signal a peer cannot fake by
-# filtering ICMP, and a tunnel with a fresh handshake is alive by definition. A
-# stronger end-to-end probe (HTTP 204 through the tunnel) needs a /32 route and
-# curl in the image; it is deliberately not part of this version, so a tunnel
-# that handshakes but forwards nothing is not detected yet.
+# Health is the handshake age alone, defined once in common.sh. A stronger
+# end-to-end probe (HTTP through the tunnel) needs a /32 route and curl in the
+# image; it is deliberately not part of this version, so a tunnel that
+# handshakes but forwards nothing is not detected yet.
 #
 # Behaviour:
 #   - degrade only after two consecutive rounds with no healthy tunnel
@@ -17,41 +16,27 @@
 #     fail_open=0 keeps the policy enabled pointing at a dead tunnel, so the
 #     listed destinations are dropped instead of leaking
 #   - pbr is reloaded only when the chosen state actually changes
+#   - DNS follows the tunnel that ends up carrying traffic, and goes back to the
+#     WAN when none does (see dns.sh), whichever way fail-open is set
 set -u
 
 POLICY=awgsplit_main
 
+# shellcheck source=common.sh
+. /usr/libexec/awg-split/common.sh
+
 log() { logger -t awgsplit "$*"; }
 
-interval() { uci -q get awgsplit.main.probe_interval || echo 30; }
 recover_after() { uci -q get awgsplit.main.recover_after || echo 60; }
 fail_open() { uci -q get awgsplit.main.fail_open || echo 0; }
-# How old a handshake may be before the tunnel counts as dead. 180 s is the
-# default; it is configurable so a test can shorten it instead of waiting three
-# minutes for a broken tunnel to be noticed.
-stale_limit() { uci -q get awgsplit.main.probe_stale || echo 180; }
-
-healthy() {
-	local iface="$1" hs now age limit
-	[ "$(ubus call "network.interface.$iface" status 2>/dev/null \
-		| jsonfilter -e '@.up' 2>/dev/null)" = "true" ] || return 1
-	hs=$(awg show "$iface" latest-handshakes 2>/dev/null | awk 'NR==1 {print $2}')
-	case "$hs" in
-		''|*[!0-9]*) return 1 ;;
-	esac
-	[ "$hs" -gt 0 ] || return 1
-	now=$(date +%s)
-	age=$((now - hs))
-	limit=$(stale_limit)
-	[ "$limit" -lt "$(( $(interval) * 3 ))" ] && limit=$(( $(interval) * 3 ))
-	[ "$age" -lt "$limit" ]
-}
 
 apply_state() {
 	local iface="$1" enabled="$2"
 	uci set "pbr.$POLICY.interface=$iface"
 	uci set "pbr.$POLICY.enabled=$enabled"
-	uci commit pbr
+	# A tunnel added since the last Apply is not in pbr's whitelist yet, and a
+	# policy that names an unknown interface is rejected.
+	sync_supported_ifaces
 	/etc/init.d/pbr reload >/dev/null 2>&1 || true
 	log "policy -> $iface (enabled=$enabled)"
 }
@@ -60,11 +45,21 @@ CURRENT_IFACE=$(uci -q get "pbr.$POLICY.interface" || true)
 CURRENT_ENABLED=$(uci -q get "pbr.$POLICY.enabled" || true)
 FAILS=0
 LAST_SWITCH=0
+# Not "": the first round must converge the resolver even when the state left
+# behind by the previous boot is still installed.
+LAST_DNS='init'
 
 while true; do
 	VIA=$(uci -q get awgsplit.rules.via || true)
 
 	if [ -z "$VIA" ]; then
+		# No connection at all. Nothing may carry name lookups either, so the
+		# resolver is put back on the WAN instead of pointing into a policy
+		# that no longer exists.
+		if [ "$LAST_DNS" != '' ]; then
+			/usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
+			LAST_DNS=''
+		fi
 		sleep "$(interval)"
 		continue
 	fi
@@ -122,6 +117,14 @@ while true; do
 				fi
 			fi
 		fi
+	fi
+
+	# Name lookups follow the connection that carries traffic, and go back to
+	# the WAN when none does. dns.sh returns at once when the state already
+	# matches, so this is one uci read per round in the common case.
+	if [ "$pick" != "$LAST_DNS" ]; then
+		/usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
+		LAST_DNS=$pick
 	fi
 
 	sleep "$(interval)"

@@ -63,8 +63,10 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: first tunnel with a fresh handshake wins |
+| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic, or leave them on the WAN |
+| `root/usr/libexec/awg-split/common.sh` | what more than one helper needs: handshake health and pbr's interface whitelist; sourced, never run |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
-| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, and whether pbr installed it |
+| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, and whether the resolver is inside the tunnel |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
 | `po/ar/`, `po/es/`, `po/fr/`, `po/ru/`, `po/zh_Hans/`, `po/zh_Hant/` | the six catalogues; English is the source language, so it has none |
 | `po/templates/` | the `.pot` the translations were made from (regenerate with `xgettext`) |
@@ -101,9 +103,12 @@ script can drive them too.
 | `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
 | `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
 | `awgsplit.main.recover_after` | `60` | minimum seconds between two switches, so a flapping server cannot trigger a reload every round |
+| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic; off means the normal resolver |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
 | `awgsplit.rules.via` | — | egress order; the first tunnel with a fresh handshake wins |
+| `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
+| `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when no tunnel works |
 
 The interfaces themselves stay in `/etc/config/network` with the protocol's own
 `awg_*` options; the page does not keep a second copy of them.
@@ -118,14 +123,16 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   the tunnel would be up and unused, which users read as "the VPN is broken".
 - The split list, not the file's `AllowedIPs`, decides what uses the VPN; the
   first working connection in the egress order carries it.
-- A `DNS =` line in a pasted file is reported as ignored: the router keeps its
-  own resolver.
+- The `DNS =` line of a pasted file is kept and used by one global switch, on by
+  default: lookups go to that server through the connection that carries
+  traffic. When no tunnel works the resolver goes back to the WAN, because a
+  router that cannot resolve names is down for all of its traffic.
+- Address-only routing: the list is what routes, not a DNS lookup, so nothing
+  depends on which resolver a client uses.
 - The one hand-off to the standard interface page is explained first, because
   that page stages changes and can delete the connection this page routes.
 - Removing a connection keeps the split list; it is the part a user retyped
   from somewhere and a new tunnel can reuse it in one Apply.
-- Address-only routing: the list is what routes, not a DNS lookup, so nothing
-  depends on which resolver a client uses.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
   leaking them.
 
@@ -162,8 +169,10 @@ Resolve the name and paste the address instead.
   others wait in the egress order.
 - **Address-only split routing.** Domain lists and the DNS hijacking they need
   were dropped on purpose (the firmware repository's design notes explain why).
-- **DNS from a pasted file is ignored.** The router keeps its own resolver; the
-  page says so instead of silently accepting the line.
+- **DNS follows the tunnel, not the split list.** Lookups are all-or-nothing:
+  there is no resolver per destination. A connection whose file had no `DNS =`
+  line cannot carry them, and the page says so instead of silently keeping the
+  old resolver.
 - **Existing connections are not flushed.** After a switch, sessions already in
   conntrack keep pointing at the old tunnel until they expire.
 

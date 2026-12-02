@@ -147,6 +147,16 @@ function parseList(text) {
 	return out;
 }
 
+/* A single address with no prefix: what may be handed to a resolver. Kept here
+ * because the same parser decides what a split entry is, and a DNS server that
+ * this module would reject must not reach dnsmasq. */
+function isAddress(tok) {
+	var t = String(tok || '');
+	if (t.length === 0 || t.indexOf('/') >= 0)
+		return false;
+	return t.indexOf(':') >= 0 ? ipv6Ok(t) : ipv4Ok(t);
+}
+
 function summary(r) {
 	var parts = [];
 	if (r.v4.length) parts.push(_('%d IPv4').replace('%d', r.v4.length));
@@ -156,5 +166,6 @@ function summary(r) {
 
 return baseclass.extend({
 	parseList: parseList,
-	summary: summary
+	summary: summary,
+	isAddress: isAddress
 });

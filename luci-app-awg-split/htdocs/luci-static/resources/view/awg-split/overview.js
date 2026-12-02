@@ -199,6 +199,7 @@ return view.extend({
 		]);
 		var paste = this.renderPaste();
 		var split = this.renderSplit();
+		var dns = this.renderDns();
 		var failover = this.renderFailover();
 
 		var root = E('div', { 'class': 'cbi-map' }, [
@@ -211,6 +212,7 @@ return view.extend({
 			empty,
 			paste,
 			split,
+			dns,
 			failover
 		]);
 
@@ -450,6 +452,10 @@ return view.extend({
 		if (parsed.mtu)
 			args.push('--mtu', parsed.mtu);
 		parsed.addresses.forEach(function (a) { args.push('--address', a); });
+	/* The file's DNS line is kept with this connection; the DNS section decides
+	 * whether it is used, and only while this is the connection carrying
+	 * traffic. */
+	(parsed.dns || []).forEach(function (d) { args.push('--dns', d); });
 
 		args.push('--peer-key', parsed.peer.public_key);
 		if (parsed.peer.preshared_key)
@@ -602,6 +608,123 @@ return view.extend({
 			this.destFeedback,
 			this.setCount
 		]);
+	},
+
+	/* The router's resolver is a second path into the internet, and it does not
+	 * follow the split list: it follows whichever connection is carrying
+	 * traffic. One switch, on by default, because a VPN that still answers name
+	 * queries on the WAN leaks more than the traffic it was meant to protect.
+	 *
+	 * What it cannot do is said on screen rather than left to be discovered: a
+	 * file without a DNS line, or no working tunnel, both mean the normal
+	 * resolver, and the note under the box names the one that applies. */
+	renderDns: function () {
+		var self = this;
+		var saved = uci.get('awgsplit', 'main', 'dns_tunnel');
+
+		this.dnsBox = E('input', { 'type': 'checkbox' });
+		/* A missing option is an install from before this switch existed,
+		 * which had no DNS handling at all; the intended state is on. */
+		this.dnsBox.checked = !(saved === '0');
+		this.dnsState = E('div', { 'class': 'awg-route-note' });
+		this.dnsSaved = E('span', { 'class': 'awg-ok awg-saved' });
+		this.dnsBox.addEventListener('change', function () {
+			self.dnsSaved.textContent = '';
+			self.setDnsTunnel(self.dnsBox.checked);
+		});
+
+		this.updateDnsState();
+
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ _('DNS') ]),
+			E('label', { 'class': 'awg-mode' }, [ this.dnsBox, ' ',
+				_('Send name lookups through the VPN') ]),
+			E('div', { 'class': 'awg-route-note' }, [
+				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When no connection works, the router goes back to the normal resolver so the internet stays usable.')
+			]),
+			this.dnsState,
+			E('div', { 'class': 'awg-summary' }, [ this.dnsSaved ])
+		]);
+	},
+
+	/* One sentence, and only what can be checked: status.sh reports whether the
+	 * resolver is really pointed into the tunnel right now, not what the
+	 * option says. */
+	updateDnsState: function () {
+		if (!this.dnsState || !this.dnsBox)
+			return;
+		var active = !!(this.status && this.status.dns);
+		/* dns.sh records which connection carries the lookups. */
+		var name = uci.get('awgsplit', 'dns', 'iface');
+		var label = name ? (labelOf(name) || name) : '';
+		var text;
+
+		if (!this.dnsBox.checked)
+			text = _('Name lookups use the normal connection.');
+		else if (active && label)
+			text = _('Name lookups are going through %s.').format(label);
+		else if (active)
+			text = _('Name lookups are going through the VPN.');
+		else if (!this.carrierHasDns())
+			text = _('This connection has no DNS server in its file, so lookups use the normal connection.');
+		else
+			text = _('No connection is carrying traffic, so lookups use the normal connection.');
+
+		this.dnsState.textContent = text;
+	},
+
+	/* The DNS line that matters is the one on the connection carrying traffic;
+	 * before the first Apply there is no policy yet, and any of them is a fair
+	 * answer to "would lookups have somewhere to go?". */
+	carrierHasDns: function () {
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		var carrier = listOf(uci.get('pbr', 'awgsplit_main', 'interface'))
+			.filter(function (n) { return names.indexOf(n) >= 0; });
+		var candidates = carrier.length ? carrier : names;
+		return candidates.some(function (n) {
+			return !!uci.get('awgsplit', 'dns_' + n, 'server');
+		});
+	},
+
+	setDnsTunnel: function (on) {
+		var self = this;
+		this.dnsBox.disabled = true;
+		return fs.exec('/usr/libexec/awg-split/dns.sh', [ '--set', on ? '1' : '0' ])
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reloadAll();
+			})
+			.then(function () {
+				self.dnsSaved.textContent = _('Saved.');
+				setTimeout(function () {
+					if (self.dnsSaved)
+						self.dnsSaved.textContent = '';
+				}, 3000);
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not apply: %s').format(err && err.message || err)
+				]), 'danger');
+				/* Show what the router decided, not what was clicked. */
+				return self.reloadAll().then(function () {
+					self.dnsBox.checked = !(uci.get('awgsplit', 'main', 'dns_tunnel') === '0');
+					self.updateDnsState();
+				});
+			})
+			.then(function () { self.dnsBox.disabled = false; });
+	},
+
+	/* The resolver's state lives in two configs: awgsplit (the option and the
+	 * servers) and network (the host route). Both have to be re-read before
+	 * the note can say something true; reload() already drops network. */
+	reloadAll: function () {
+		var self = this;
+		uci.unload('awgsplit');
+		return uci.load('awgsplit').catch(function () {})
+			.then(function () { return self.reload(); })
+			.then(function () { return self.refreshStatus(); });
 	},
 
 	/* Failover is its own section: the egress order and the fail-open choice are
@@ -929,6 +1052,8 @@ return view.extend({
 		return fs.exec('/usr/libexec/awg-split/status.sh', []).then(function (res) {
 			var s = null;
 			try { s = JSON.parse((res.stdout || '').trim()); } catch (e) { s = null; }
+			self.status = s;
+			self.updateDnsState();
 			if (!s) {
 				self.setCount.textContent = '';
 				return;
@@ -1158,6 +1283,7 @@ return view.extend({
 		var rows = [
 			[ _('Server'), (peer.endpoint_host || '?') + ':' + (peer.endpoint_port || '') ],
 			[ _('Address'), listOf(iface.addresses).join(', ') || '—' ],
+			[ _('DNS'), listOf(uci.get('awgsplit', 'dns_' + name, 'server')).join(', ') || '—' ],
 			[ _('Private key'), maskKey(iface.private_key) ],
 			[ _('Server key'), peer.public_key || '—' ],
 			[ _('MTU'), iface.mtu || _('automatic') ],
@@ -1291,6 +1417,11 @@ return view.extend({
 			lines.push('Address = ' + addrs.join(', '));
 		if (iface.mtu)
 			lines.push('MTU = ' + iface.mtu);
+		/* The pasted file's DNS line, kept so the download is a complete
+		 * configuration and not one that loses the resolver. */
+		var dnsServers = listOf(uci.get('awgsplit', 'dns_' + name, 'server'));
+		if (dnsServers.length)
+			lines.push('DNS = ' + dnsServers.join(', '));
 
 		var awgMap = {
 			awg_jc: 'Jc', awg_jmin: 'Jmin', awg_jmax: 'Jmax',

@@ -4,12 +4,17 @@
 # Addresses only, on purpose: this firmware routes by destination address, so a
 # rule is a pure nft match and never depends on what some client resolved a name
 # to. That also means no dnsmasq nftset, no resolver_set and no DNS hijacking.
+# Sending the router's own lookups through the tunnel is a separate, global
+# switch and lives in dns.sh; this script only leaves the resolver alone.
 #
 # Everything the user typed arrives as separate arguments; this script never
 # evaluates it.
 #
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
 set -e
+
+# shellcheck source=common.sh
+. /usr/libexec/awg-split/common.sh
 
 IFACE=''
 MODE='split'
@@ -56,6 +61,9 @@ OLD_VIA=$(uci -q get awgsplit.rules.via || true)
 OLD_INTERVAL=$(uci -q get awgsplit.main.probe_interval || true)
 OLD_STALE=$(uci -q get awgsplit.main.probe_stale || true)
 OLD_RECOVER=$(uci -q get awgsplit.main.recover_after || true)
+# The DNS switch is global and applied on its own; applying the split list must
+# not reset it to the default.
+OLD_DNS=$(uci -q get awgsplit.main.dns_tunnel || true)
 uci -q delete awgsplit.main 2>/dev/null || true
 uci -q delete awgsplit.rules 2>/dev/null || true
 uci commit awgsplit
@@ -72,6 +80,9 @@ if [ -n "$OLD_STALE" ]; then
 fi
 if [ -n "$OLD_RECOVER" ]; then
 	uci set awgsplit.main.recover_after="$OLD_RECOVER"
+fi
+if [ -n "$OLD_DNS" ]; then
+	uci set awgsplit.main.dns_tunnel="$OLD_DNS"
 fi
 
 uci set awgsplit.rules=rule
@@ -123,23 +134,16 @@ fi
 
 uci set pbr.config.enabled=1
 uci set pbr.config.strict_enforcement=1
-# pbr 1.2.2 decides "is this a tunnel?" with is_wg(), which only accepts a
-# protocol whose name starts with "wireguard". An amneziawg interface is
-# therefore "unknown" and the policy is rejected, so every awg interface is
-# added to the supported_interface whitelist. Rebuilt from scratch each time so
-# removed interfaces do not linger.
-uci -q delete pbr.config.supported_interface 2>/dev/null || true
-for i in $(uci show network | sed -n "s/^network\.\([^.=]*\)\.proto='amneziawg'$/\1/p"); do
-	uci add_list "pbr.config.supported_interface=$i"
-done
 if [ "$has_v6" = 1 ]; then
 	uci set pbr.config.ipv6_enabled=1
 fi
-uci commit pbr
+# The whitelist pbr needs for a protocol it does not recognise lives in
+# common.sh, because the watchdog and the add/remove helpers need it too.
+sync_supported_ifaces
 
 # An earlier build of this app hijacked DNS (53 redirect, 853 reject) to make
-# domain rules work. Address-only routing does not need it, so leftover rules are
-# removed instead of quietly breaking a client's own resolver.
+# domain rules work. Address-only routing does not need it, so leftover firewall
+# sections are removed instead of quietly breaking a client's own resolver.
 changed_fw=0
 if uci -q delete firewall.awgsplit_dns 2>/dev/null; then
 	changed_fw=1
@@ -153,4 +157,8 @@ if [ "$changed_fw" = 1 ]; then
 fi
 
 /etc/init.d/pbr reload >/dev/null 2>&1 || /etc/init.d/pbr restart >/dev/null 2>&1 || true
+# The resolver follows the tunnel that now carries traffic. dns.sh decides
+# whether it can (the option is on, the tunnel is healthy, its file carried a
+# DNS line) and is a no-op otherwise.
+/usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
 echo "ok $MODE via $IFACE"
