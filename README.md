@@ -3,8 +3,9 @@
 One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf`, press
 Add, and the tunnel is created and brought up. The first connection starts in
 all-traffic mode, so the VPN works without a second step; later connections join
-the egress order. Split routing (IPv4/IPv6 by address) and failover live on the
-same page, with a diagnosis button for when it does not connect.
+the egress order. Split routing (IPv4/IPv6 by address), failover and whether the
+router's own name lookups go through the tunnel live on the same page, with a
+diagnosis button for when it does not connect.
 
 This repository is an OpenWrt **feed**: the package sits in `luci-app-awg-split/`,
 so a firmware build adds it with one `src-git` line instead of vendoring the
@@ -54,9 +55,9 @@ build must stay on an older UI.
 
 | Part | What it does |
 | --- | --- |
-| `htdocs/.../view/awg-split/overview.js` | the single page: connection list, paste box, split routing, egress order, diagnosis |
+| `htdocs/.../view/awg-split/overview.js` | the single page: connection list, paste box, split routing, DNS switch, egress order, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
-| `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose |
+| `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |

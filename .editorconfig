@@ -5,14 +5,20 @@ charset = utf-8
 end_of_line = lf
 insert_final_newline = true
 trim_trailing_whitespace = true
-indent_style = space
+indent_style = tab
 
 [*.{yml,yaml,json}]
+indent_style = space
 indent_size = 2
 
+# LuCI modules and the shell helpers in this repository are tab-indented, the
+# same as the rest of LuCI and OpenWrt; a space-indented file would be the odd
+# one out in every patch.
+[*.js]
+indent_style = tab
+
 [*.sh]
-# shell scripts are edited with 2-space continuation indents
-indent_size = 2
+indent_style = tab
 
 [*.md]
 # two trailing spaces are a hard line break in Markdown

@@ -11,6 +11,8 @@
 # evaluates it.
 #
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
+# The egress order and fail-open have their own helper (set-egress.sh); this
+# one keeps whatever they last wrote.
 set -e
 
 # shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
@@ -20,8 +22,6 @@ IFACE=''
 MODE='split'
 V4=''
 V6=''
-VIA=''
-FAILOPEN=''
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -29,8 +29,6 @@ while [ $# -gt 0 ]; do
 		--mode)  MODE=$2; shift 2 ;;
 		--v4)    V4=$2; shift 2 ;;
 		--v6)    V6=$2; shift 2 ;;
-		--via)   VIA=$2; shift 2 ;;
-		--fail-open) FAILOPEN=$2; shift 2 ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -71,7 +69,7 @@ uci commit awgsplit
 uci set awgsplit.main=global
 uci set awgsplit.main.mode="$MODE"
 uci set awgsplit.main.iface="$IFACE"
-uci set awgsplit.main.fail_open="${FAILOPEN:-${OLD_FAILOPEN:-0}}"
+uci set awgsplit.main.fail_open="${OLD_FAILOPEN:-0}"
 if [ -n "$OLD_INTERVAL" ]; then
 	uci set awgsplit.main.probe_interval="$OLD_INTERVAL"
 fi
@@ -87,11 +85,10 @@ fi
 
 uci set awgsplit.rules=rule
 
-# Egress order: the list the watchdog walks, first healthy one wins. Defaults to
-# the previous order, then to the interface that carries the policy.
-if [ -z "$VIA" ]; then
-	VIA="$OLD_VIA"
-fi
+# Egress order: the list the watchdog walks, first healthy one wins. Apply does
+# not change it; a new policy just has to name something, so the previous order
+# (or the interface carrying the policy) is used when there is none yet.
+VIA="$OLD_VIA"
 if [ -z "$VIA" ]; then
 	VIA="$IFACE"
 fi

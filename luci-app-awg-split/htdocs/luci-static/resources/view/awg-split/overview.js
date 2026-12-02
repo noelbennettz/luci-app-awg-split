@@ -104,6 +104,13 @@ function autoOn(iface) {
 	return !iface || iface.auto !== '0';
 }
 
+/* Rows and the DNS note show the display name; the failover sentences have to
+ * say the same thing, or "Currently using awg0" reads as a different connection
+ * from the "Work" two lines above it. */
+function labelList(names) {
+	return names.map(function (n) { return labelOf(n) || n; }).join(', ');
+}
+
 function dumpOf(dump, name) {
 	var list = (dump && dump.interface) || [];
 	for (var i = 0; i < list.length; i++)
@@ -227,15 +234,17 @@ return view.extend({
 
 	/* Rebuild the tunnel rows from UCI + live status. Called on load and every
 	 * 5 seconds; the rows are cheap and rebuilding avoids stale state. */
-	refresh: function () {
+	refresh: function (force) {
 		var self = this;
 
 		/* The rows are rebuilt every 5 seconds, which would replace a text
 		 * input under the user's fingers (the display name in Settings). While
 		 * a text field in a details panel has focus, leave the rows alone; the
-		 * next poll after blur picks up the new values. */
+		 * next poll after blur picks up the new values. A change that came from
+		 * this page (the name was just saved) passes force, because there is
+		 * nothing left to protect and the row has to show the new name. */
 		var ae = document.activeElement;
-		if (ae && ae.tagName === 'INPUT' && ae.type === 'text' &&
+		if (!force && ae && ae.tagName === 'INPUT' && ae.type === 'text' &&
 			ae.closest && ae.closest('.awg-details'))
 			return Promise.resolve();
 
@@ -547,7 +556,7 @@ return view.extend({
 		this.destBox.value = this.destTextFromUci();
 
 		this.destSummary = E('span', { 'class': 'awg-summary-text' });
-		this.destFeedback = E('div', { 'class': 'awg-feedback' });
+		this.destFeedback = E('div', {});
 		this.destSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.setCount = E('div', { 'class': 'awg-setcount' });
 		this.modeNote = E('div', { 'class': 'awg-route-note' }, [
@@ -716,15 +725,12 @@ return view.extend({
 			.then(function () { self.dnsBox.disabled = false; });
 	},
 
-	/* The resolver's state lives in two configs: awgsplit (the option and the
-	 * servers) and network (the host route). Both have to be re-read before
-	 * the note can say something true; reload() already drops network. */
+	/* The resolver's state lives in awgsplit (the option and the servers) and
+	 * network (the host route). reload() re-reads both; the note also needs the
+	 * live answer from status.sh. */
 	reloadAll: function () {
 		var self = this;
-		uci.unload('awgsplit');
-		return uci.load('awgsplit').catch(function () {})
-			.then(function () { return self.reload(); })
-			.then(function () { return self.refreshStatus(); });
+		return self.reload().then(function () { return self.refreshStatus(); });
 	},
 
 	/* Failover is its own section: the egress order and the fail-open choice are
@@ -873,13 +879,13 @@ return view.extend({
 		else if (haveFacts && healthy.length === 0) {
 			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
 				? _('Split routing points at %s, but that connection has not answered recently; traffic is using the normal internet connection.')
-					.format(activeList.join(', '))
+					.format(labelList(activeList))
 				: _('Split routing points at %s, but that connection has not answered recently; the listed destinations are blocked.')
-					.format(activeList.join(', '));
+					.format(labelList(activeList));
 		}
 		else {
 			this.failoverNote.textContent = _('Currently using %s.')
-				.format((healthy.length ? healthy : activeList).join(', '));
+				.format(labelList(healthy.length ? healthy : activeList));
 		}
 	},
 
@@ -1093,16 +1099,21 @@ return view.extend({
 			this.renderVia();
 	},
 
-	reload: function () {
+	reload: function (force) {
 		var self = this;
 		// uci.load() serves from a cache after the first call, so a new section
 		// written by the helper script is invisible until the cache is dropped.
+		// awgsplit matters as much as network here: the DNS line of a connection
+		// lives in dns_<iface>, and Add writes it while the page is open.
 		uci.unload('network');
-		return uci.load('network')
-			.then(function () {
-				self.syncVia();
-				return self.refresh();
-			});
+		uci.unload('awgsplit');
+		return Promise.all([
+			uci.load('network'),
+			uci.load('awgsplit').catch(function () {})
+		]).then(function () {
+			self.syncVia();
+			return self.refresh(force);
+		});
 	},
 
 
@@ -1389,7 +1400,7 @@ return view.extend({
 				if (res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() ||
 						_('the helper exited with code %d').format(res.code));
-				return self.reload();
+				return self.reload(true);
 			})
 			.catch(function (err) {
 				ui.addNotification(null, E('p', {}, [
