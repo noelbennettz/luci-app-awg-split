@@ -8,7 +8,8 @@
 # into a firmware build:
 #
 #   shellcheck  the five helper scripts and the procd init script
-#   msgfmt      the translation compiles (and has no format-string mistakes)
+#   msgfmt      all five translations compile, keep their format strings and
+#               have no string left in English
 #   node --check the three LuCI modules parse
 #   YAML        the workflow itself parses
 #
@@ -52,8 +53,29 @@ jobs:
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
           luci-app-awg-split/root/etc/init.d/awgsplit
 
-    - name: Translation compiles
-      run: msgfmt -c -o /dev/null luci-app-awg-split/po/zh_Hans/luci-app-awg-split.po
+    - name: Translations compile
+      run: |
+        for f in luci-app-awg-split/po/*/*.po
+        do
+          msgfmt -c -o /dev/null "$f"
+          echo "ok  $f"
+        done
+
+    - name: Every string is translated
+      run: |
+        fail=0
+        for f in luci-app-awg-split/po/*/*.po
+        do
+          stats=$(msgfmt --statistics -o /dev/null "$f" 2>&1)
+          case "$stats" in
+            *untranslated*|*fuzzy*)
+              echo "::error file=$f::$stats"
+              fail=1
+              ;;
+            *) echo "ok  $f: $stats" ;;
+          esac
+        done
+        exit "$fail"
 
     - name: LuCI modules parse
       run: |

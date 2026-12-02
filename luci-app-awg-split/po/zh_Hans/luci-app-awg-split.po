@@ -18,7 +18,7 @@ msgstr ""
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:93
 msgid "\"$\" is not a valid IPv6 address"
-msgstr ""
+msgstr "「$」不是有效的 IPv6 位址"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:98
 msgid "the prefix of $ can only be 0-128"
@@ -36,11 +36,11 @@ msgstr "$ 是私有位址，通常不需要走 VPN"
 msgid ""
 "\"$\" is a domain name; this router splits by address only. Resolve it and "
 "paste the address instead."
-msgstr ""
+msgstr "「$」是網域名稱；這台路由器只依位址分流。請先解析出位址，改貼位址。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:126
 msgid "\"$\" is not an IP address or network"
-msgstr ""
+msgstr "「$」不是 IP 位址或網段"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:152
 #, javascript-format
@@ -72,12 +72,12 @@ msgstr "%s 解出 %d bytes，金鑰必須是 32 bytes。連結或貼上的內容
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:52
 #, javascript-format
 msgid "\"%s\" is not an IP address or network"
-msgstr ""
+msgstr "「%s」不是 IP 位址或網段"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:56
 #, javascript-format
 msgid "the prefix of %s can only be 0-%d"
-msgstr ""
+msgstr "%s 的前綴只能是 0-%d"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:90
 #, javascript-format
@@ -87,7 +87,7 @@ msgstr "[%s] 區段會被忽略，只用 [Interface] 與 [Peer]。"
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:98
 #, javascript-format
 msgid "Not \"Key = value\": %s"
-msgstr ""
+msgstr "不是「Key = value」的格式：%s"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:117
 #, javascript-format
@@ -98,12 +98,12 @@ msgstr "位址 %d：%s"
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:187
 #, javascript-format
 msgid "\"%s\" is not used by this router and is ignored."
-msgstr ""
+msgstr "「%s」不會被這台路由器使用，已忽略。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:176
 #, javascript-format
 msgid "The server address must be host:port, got \"%s\""
-msgstr ""
+msgstr "伺服器位址必須是 host:port 的形式，目前是「%s」"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:192
 msgid "This line is outside a [Section] and is ignored."
@@ -129,7 +129,7 @@ msgstr "[Interface] 沒有 Address，連線會在不帶位址的情況下建立�
 msgid ""
 "This does not decode as a vpn:// link (bad Base64 or JSON). Copy the whole "
 "link, including the part after the last \"=\"."
-msgstr ""
+msgstr "這不是可解碼的 vpn:// 連結（Base64 或 JSON 有誤）。請複製完整連結，包含最後一個「=」之後的部分。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:231
 msgid "The link contains no connection."
@@ -202,7 +202,7 @@ msgstr "還沒有連線"
 msgid ""
 "Paste your vpn:// link below and press Add. Copy it from AmneziaVPN with "
 "\"Share\" - no other setting is needed."
-msgstr ""
+msgstr "把 vpn:// 連結貼在下面，然後按「加入」。在 AmneziaVPN 用「分享」複製即可，不需要其他設定。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:184
 msgid "AmneziaWG"
@@ -263,6 +263,11 @@ msgid ""
 "PublicKey = …\n"
 "Endpoint = host:port"
 msgstr ""
+"vpn://…  或  [Interface]\n"
+"PrivateKey = …\n"
+"[Peer]\n"
+"PublicKey = …\n"
+"Endpoint = host:port"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:332
 msgid "Add"
@@ -310,6 +315,11 @@ msgid ""
 "One per line, or separated by spaces and commas. # starts a comment. "
 "Addresses and networks only - names are not resolved by the router."
 msgstr ""
+"1.1.1.1\n"
+"8.8.8.0/24\n"
+"2606:4700::/32\n"
+"\n"
+"每行一條，或以空格與逗號分隔。# 之後是註解。只能填位址與網段，路由器不解析名稱。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:473
 msgid "Apply list"
