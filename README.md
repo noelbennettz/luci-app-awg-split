@@ -10,6 +10,12 @@ so a firmware build adds it with one `src-git` line instead of vendoring the
 sources. The image is still built by the firmware repository; this one only
 carries the UI and its shell helpers.
 
+## Screenshots
+
+| Connected | Split routing and egress order |
+| --- | --- |
+| ![A connected tunnel](screenshots/connected.png) | ![Split routing](screenshots/split-routing.png) |
+
 ## Using it in a build
 
 ```
@@ -45,6 +51,28 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/status.sh` | is pbr running, how many rules |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
 | `po/zh_Hans/` | Simplified Chinese translation |
+| `po/templates/` | the `.pot` the translation was made from (regenerate with `xgettext`) |
+| `screenshots/` | what the page looks like |
+| `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML |
+
+## Settings
+
+The page is the only thing that writes these, but they are ordinary UCI, so a
+script can drive them too.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `awgsplit.main.mode` | `split` | `split` routes only the list; `global` routes everything except the LAN |
+| `awgsplit.main.fail_open` | `0` | when every tunnel is down: `0` drops the listed destinations, `1` lets them use the WAN |
+| `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
+| `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
+| `awgsplit.main.recover_after` | `60` | minimum seconds between two switches, so a flapping server cannot trigger a reload every round |
+| `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
+| `awgsplit.rules.via` | — | egress order; the first tunnel with a fresh handshake wins |
+| `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
+
+The interfaces themselves stay in `/etc/config/network` with the protocol's own
+`awg_*` options; the page does not keep a second copy of them.
 
 ## Design rules this follows
 
@@ -55,6 +83,33 @@ build must stay on an older UI.
   depends on which resolver a client uses.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
   leaking them.
+
+## If it does not connect
+
+Press **Diagnose** on the connection row. It answers one of: the router rejected
+the settings (it quotes the reason), the server name does not resolve, nothing is
+being sent (address or UDP port), sending but no answer (key or obfuscation
+mismatch), or the interface never came up. The raw facts sit one click away and
+are what to paste when asking for help.
+
+## Why addresses, not domain names
+
+The routing decision is an nft rule on the destination address. A domain rule
+would depend on which resolver a client uses and when the name was last looked
+up, so the page would be right only sometimes and wrong without saying so.
+Resolve the name and paste the address instead.
+
+## Known limits
+
+- **Handshake only.** The watchdog calls a tunnel alive when its handshake is
+  fresh. A tunnel that handshakes but forwards nothing is not detected yet; an
+  end-to-end HTTP probe would need `curl` and a `/32` route, and is not built in.
+- **Failover, not load balancing.** One tunnel carries the policy at a time; the
+  others wait in the egress order.
+- **Address-only split routing.** Domain lists and the DNS hijacking they need
+  were dropped on purpose (the firmware repository's design notes explain why).
+- **Existing connections are not flushed.** After a switch, sessions already in
+  conntrack keep pointing at the old tunnel until they expire.
 
 ## Development
 

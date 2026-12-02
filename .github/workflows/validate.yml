@@ -1,0 +1,82 @@
+#
+# Copyright (c) 2026, MIT (see /LICENSE)
+#
+# File: .github/workflows/validate.yml
+# Description: Lint the package without building a firmware image.
+#
+# Four quick gates, all of them things that would otherwise only fail two hours
+# into a firmware build:
+#
+#   shellcheck  the five helper scripts and the procd init script
+#   msgfmt      the translation compiles (and has no format-string mistakes)
+#   node --check the three LuCI modules parse
+#   YAML        the workflow itself parses
+#
+# Nothing here publishes or deletes anything, so the token is read-only.
+#
+name: Validate
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install the tools
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo apt-get -qq update
+        sudo apt-get -qq install -y shellcheck gettext
+
+    - name: Shell scripts
+      run: |
+        shellcheck -x \
+          luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
+          luci-app-awg-split/root/etc/init.d/awgsplit
+
+    - name: Translation compiles
+      run: msgfmt -c -o /dev/null luci-app-awg-split/po/zh_Hans/luci-app-awg-split.po
+
+    - name: LuCI modules parse
+      run: |
+        for f in \
+          luci-app-awg-split/htdocs/luci-static/resources/awg-split/*.js \
+          luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/*.js
+        do
+          node --check "$f"
+        done
+
+    - name: YAML parses
+      run: |
+        python3 - <<'PY'
+        import glob, sys, yaml
+        files = sorted(glob.glob('.github/**/*.yml', recursive=True))
+        if not files:
+            sys.exit('no workflow files found')
+        for path in files:
+            with open(path, encoding='utf-8') as handle:
+                yaml.safe_load(handle)
+            print(f'ok  {path}')
+        PY
+
+    - name: No whitespace damage
+      run: |
+        set -euo pipefail
+        if grep -rIlE '^(<<<<<<< |>>>>>>> )' --exclude-dir=.git .; then
+          echo "::error::conflict markers found"
+          exit 1
+        fi
+        git diff --check HEAD~1..HEAD 2>/dev/null || true

@@ -1,0 +1,9 @@
+# Build artefacts: the .lmo files are generated from po/ by luci.mk
+*.lmo
+*.ipk
+*.apk
+
+# Editor and OS noise
+*.swp
+*~
+.DS_Store
