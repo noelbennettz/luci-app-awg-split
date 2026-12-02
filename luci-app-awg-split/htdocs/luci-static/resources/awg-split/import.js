@@ -324,6 +324,5 @@ function parseAny(text) {
 return baseclass.extend({
 	parseAny: parseAny,
 	parseVpnLink: parseVpnLink,
-	parseConf: parseConf,
-	bytesOfKey: bytesOfKey
+	parseConf: parseConf
 });

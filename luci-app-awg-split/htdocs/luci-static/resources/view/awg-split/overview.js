@@ -120,8 +120,10 @@ function nextName() {
 
 function tunnelFacts(name) {
 	return Promise.all([
-		fs.exec('/usr/bin/awg', [ 'show', name, 'latest-handshakes' ]).catch(function () { return { stdout: '' }; }),
-		fs.exec('/usr/bin/awg', [ 'show', name, 'transfer' ]).catch(function () { return { stdout: '' }; })
+		fs.exec('/usr/bin/awg', [ 'show', name, 'latest-handshakes' ])
+			.catch(function () { return { stdout: '' }; }),
+		fs.exec('/usr/bin/awg', [ 'show', name, 'transfer' ])
+			.catch(function () { return { stdout: '' }; })
 	]).then(function (res) {
 		var hs = 0, rx = 0, tx = 0;
 		var cols = (res[0].stdout || '').trim().split(/\s+/);

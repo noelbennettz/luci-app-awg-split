@@ -156,7 +156,5 @@ function summary(r) {
 
 return baseclass.extend({
 	parseList: parseList,
-	summary: summary,
-	ipv4Ok: ipv4Ok,
-	ipv6Ok: ipv6Ok
+	summary: summary
 });
