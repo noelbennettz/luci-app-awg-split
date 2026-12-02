@@ -56,6 +56,7 @@ var STYLE = [
 	'.awg-warning{color:var(--warn-color-high,#ef6c00);margin-top:4px}',
 	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
 	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-auto{margin-top:12px}',
 	'.awg-detail-row{display:flex;gap:8px;margin:2px 0;flex-wrap:wrap}',
 	'.awg-detail-label{opacity:.7;min-width:8em}',
 	'.awg-diag-heading{font-weight:bold;font-size:1.1em;margin:0 0 6px}',
@@ -73,6 +74,12 @@ function awgIfaces() {
 function peerSectionOf(name) {
 	var s = uci.sections('network', 'amneziawg_' + name);
 	return s.length ? s[0] : null;
+}
+
+/* netifd's default for 'auto' is yes, so a missing option means "on" - an older
+ * tunnel, created before the page wrote the option, keeps starting at boot. */
+function autoOn(iface) {
+	return !iface || iface.auto !== '0';
 }
 
 function dumpOf(dump, name) {
@@ -225,11 +232,10 @@ return view.extend({
 						self.showDetails(s['.name'], true);
 				});
 
-				/* The resolved-address count only changes when a client asks
-				 * dnsmasq for a domain, which happens outside this page - so it is
-				 * polled too, just not as often as the tunnel state. The egress
-				 * can change at any moment because the watchdog writes it, so the
-				 * pbr cache is dropped with it. */
+				/* Rule count and the egress only change when the watchdog or an
+				 * Apply rewrites them, so they are polled less often than the
+				 * tunnel state. The pbr cache is dropped with them: the egress
+				 * comes from pbr's own section, which the watchdog edits. */
 				self.tick = (self.tick || 0) + 1;
 				if (self.tick % 3 === 0) {
 					self.refreshStatus();
@@ -294,7 +300,9 @@ return view.extend({
 			E('div', { 'class': 'awg-row-head' }, [
 				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
 				E('strong', {}, [ name ]),
-				E('span', { 'class': 'awg-state' }, [ state ]),
+				E('span', { 'class': 'awg-state' }, [
+					state + (autoOn(s) ? '' : ' · ' + _('manual start'))
+				]),
 				E('span', { 'class': 'awg-traffic' }, [
 					f.rx || f.tx ? '↓ ' + humanBytes(f.rx) + '  ↑ ' + humanBytes(f.tx) : ''
 				])
@@ -545,6 +553,15 @@ return view.extend({
 		var active = uci.get('pbr', 'awgsplit_main', 'interface');
 		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
 
+		/* Before the first Apply there is no policy at all, and "no tunnel is up"
+		 * would be a lie on a page that shows two connected tunnels above. */
+		var hasList = !!(uci.get('awgsplit', 'rules', 'dest') ||
+			uci.get('awgsplit', 'rules', 'dest6'));
+		if (!active && !hasList) {
+			this.failoverNote.textContent = _('Nothing is routed through a tunnel yet; apply a list under Split routing first.');
+			return;
+		}
+
 		if (!active || String(enabled) !== '1') {
 			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
 				? _('No tunnel is up right now; traffic is using the normal internet connection.')
@@ -609,7 +626,7 @@ return view.extend({
 
 	destTextFromUci: function () {
 		var out = [];
-		[ 'dest', 'dest6', 'domain' ].forEach(function (opt) {
+		[ 'dest', 'dest6' ].forEach(function (opt) {
 			var v = uci.get('awgsplit', 'rules', opt);
 			if (!v)
 				return;
@@ -721,6 +738,27 @@ return view.extend({
 		var self = this;
 		return fs.exec(wasUp ? '/sbin/ifdown' : '/sbin/ifup', [ name ])
 			.then(function () { return self.reload(); });
+	},
+
+	/* Same reload path as the Connect button: the row's dot and the "manual
+	 * start" hint both come from data that reload() refreshes. */
+	setAuto: function (name, on) {
+		var self = this;
+		return fs.exec('/usr/libexec/awg-split/boot.sh',
+			[ '--name', name, on ? '--on' : '--off' ])
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reload();
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not change the boot setting: %s')
+						.format(err && err.message || err)
+				]), 'danger');
+				return self.reload();
+			});
 	},
 
 	diagnose: function (name) {
@@ -835,6 +873,7 @@ return view.extend({
 
 
 	showDetails: function (name, forceOpen) {
+		var self = this;
 		var box = document.getElementById('awg-details-' + name);
 		if (!box)
 			return;
@@ -878,6 +917,24 @@ return view.extend({
 			'href': L.url('admin/network/network', name),
 			'style': 'display:inline-block;margin-top:6px'
 		}, [ _('Edit every parameter') ]));
+
+		/* The switch behind netifd's 'auto' option. Off writes auto=0 and takes
+		 * the tunnel down now, because the option only decides what happens at
+		 * the next boot - leaving it up would make the switch look ignored. */
+		var cb = E('input', { 'type': 'checkbox' });
+		cb.checked = autoOn(iface);
+		cb.addEventListener('change', function () {
+			cb.disabled = true;
+			self.setAuto(name, cb.checked);
+		});
+		box.appendChild(E('div', { 'class': 'awg-auto' }, [
+			E('label', { 'class': 'awg-mode' }, [
+				cb, ' ', _('Connect when the router boots')
+			]),
+			E('div', { 'class': 'awg-route-note' }, [
+				_('Off means the tunnel stays down after a reboot until you press Connect.')
+			])
+		]));
 		box.style.display = '';
 		this.openDetails[name] = true;
 	},

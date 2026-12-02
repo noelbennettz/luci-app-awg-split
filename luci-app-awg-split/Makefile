@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-awg-split
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=actions-openwrt-x86
@@ -23,5 +23,33 @@ LUCI_DEPENDS:=+luci-base +luci-proto-amneziawg +pbr
 LUCI_PKGARCH:=all
 
 include $(TOPDIR)/feeds/luci/luci.mk
+
+# luci.mk installs its own postinst only when the package does not define one
+# (see its 'ifndef Package/$(PKG_NAME)/postinst'), so this replaces it and has to
+# repeat the cache invalidation it does. Beyond that it enables the failover
+# watchdog: a package that ships /etc/init.d/awgsplit and never enables it leaves
+# the service dead after a reboot - the split-routing rules would still exist,
+# but nothing would move them to a working tunnel.
+define Package/luci-app-awg-split/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || { \
+	rm -f /tmp/luci-indexcache.*; \
+	rm -rf /tmp/luci-modulecache/; \
+	/etc/init.d/rpcd reload 2>/dev/null; \
+	/etc/init.d/awgsplit enable; \
+	/etc/init.d/awgsplit restart >/dev/null 2>&1; \
+	exit 0; \
+}
+endef
+
+define Package/luci-app-awg-split/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/awgsplit stop >/dev/null 2>&1
+endef
+
+define Package/luci-app-awg-split/postrm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/awgsplit disable >/dev/null 2>&1
+endef
 
 # call BuildPackage - OpenWrt buildroot signature

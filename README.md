@@ -51,6 +51,7 @@ build must stay on an older UI.
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
+| `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface, its peer, and the policy that named it |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: first tunnel with a fresh handshake wins |
@@ -61,6 +62,24 @@ build must stay on an older UI.
 | `po/templates/` | the `.pot` the translation was made from (regenerate with `xgettext`) |
 | `screenshots/` | what the page looks like |
 | `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML |
+
+## On reboot
+
+Two separate things decide what happens at boot:
+
+| Question | Default | Where it lives |
+| --- | --- | --- |
+| Does a tunnel come up? | **yes** | `network.<name>.auto`; netifd treats a *missing* value as yes, and `add.sh` writes `1` |
+| Does the failover watchdog run? | **yes** | `/etc/init.d/awgsplit`, enabled by the package's postinst |
+
+*Disconnect* is temporary on purpose: it calls `ifdown`, which does not change
+`auto`, so the tunnel is back after a reboot. To keep one down, open *Details* on
+its row and clear **Connect when the router boots**; the switch writes `auto=0`,
+takes the interface down now, and the row says "manual start" from then on.
+`boot.sh --name awg0 --off` does the same from a script. Split routing itself is
+UCI, so it survives a reboot either way.
+
+![The switch in the details fold](screenshots/boot-switch.png)
 
 ## Settings
 

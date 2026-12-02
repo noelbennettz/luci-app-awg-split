@@ -49,6 +49,9 @@ done
 uci set "network.$NAME=interface"
 uci set "network.$NAME.proto=amneziawg"
 uci set "network.$NAME.private_key=$KEY"
+# Written out because netifd's default for 'auto' is yes: a tunnel that should
+# survive a reboot says so, and the page's switch has a value to flip.
+uci set "network.$NAME.auto=1"
 if [ -n "$MTU" ]; then
 	uci set "network.$NAME.mtu=$MTU"
 fi

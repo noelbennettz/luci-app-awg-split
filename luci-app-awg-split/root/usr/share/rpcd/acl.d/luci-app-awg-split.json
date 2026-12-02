@@ -18,6 +18,7 @@
 				"/sbin/ifup": [ "exec" ],
 				"/sbin/ifdown": [ "exec" ],
 				"/usr/libexec/awg-split/add.sh": [ "exec" ],
+				"/usr/libexec/awg-split/boot.sh": [ "exec" ],
 				"/usr/libexec/awg-split/remove.sh": [ "exec" ],
 				"/usr/libexec/awg-split/apply.sh": [ "exec" ],
 				"/usr/libexec/awg-split/status.sh": [ "exec" ],
