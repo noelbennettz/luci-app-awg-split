@@ -21,36 +21,43 @@
 var callDump = rpc.declare({ object: 'network.interface', method: 'dump' });
 
 /* Inline because this is one page and a stylesheet package would be a second
- * thing to install. Bootstrap theme is the baseline; the media query keeps the
- * three buttons on one row at 360px. */
+ * thing to install.
+ *
+ * Layout only. Colours, fonts and radii come from the theme - bootstrap (light
+ * and dark) defines --success-color-high, --border-color-low, --font-mono and
+ * friends - with a neutral fallback for themes that do not. A page that brings
+ * its own palette looks wrong in every theme except the one it was written
+ * against, and this page is meant to be dropped into any of them. */
 var STYLE = [
-	'.awg-row{padding:10px 12px;border:1px solid rgba(0,0,0,.12);border-radius:4px;margin-bottom:8px}',
+	'.awg-row{padding:10px 0;border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
 	'.awg-dot{font-size:13px;line-height:1}',
-	'.awg-dot-up{color:#2e7d32}.awg-dot-wait{color:#ef6c00}.awg-dot-down{color:#c62828}',
+	'.awg-dot-up{color:var(--success-color-high,#2e7d32)}',
+	'.awg-dot-wait{color:var(--warn-color-high,#ef6c00)}',
+	'.awg-dot-down{color:var(--error-color-high,#c62828)}',
 	'.awg-state{flex:1;min-width:12em}',
-	'.awg-traffic{color:#666;font-variant-numeric:tabular-nums;font-size:.9em}',
+	'.awg-traffic{opacity:.75;font-variant-numeric:tabular-nums;font-size:.9em}',
 	'.awg-row-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
-	'.awg-paste{width:100%;box-sizing:border-box;font-family:monospace;font-size:.9em}',
+	'.awg-paste{width:100%;box-sizing:border-box;font-family:var(--font-mono,monospace);font-size:.9em}',
 	'.awg-paste-actions{margin-top:6px}',
 	'.awg-modes{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}',
 	'.awg-mode{display:flex;align-items:center;gap:6px;cursor:pointer}',
 	'.awg-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}',
-	'.awg-summary-text{color:#555}',
-	'.awg-setcount{color:#666;font-size:.9em;margin-top:6px}',
-	'.awg-route-note{color:#666;font-size:.9em;margin-top:4px}',
-	'.awg-via-label{color:#666;font-size:.9em;margin-top:10px}',
+	'.awg-summary-text,.awg-setcount,.awg-route-note,.awg-via-label{opacity:.75;font-size:.9em}',
+	'.awg-setcount{margin-top:6px}',
+	'.awg-route-note{margin-top:4px}',
+	'.awg-via-label{margin-top:10px}',
 	'.awg-via{margin:4px 0}',
 	'.awg-via-row{display:flex;align-items:center;gap:8px;margin:2px 0}',
-	'.awg-via-index{color:#999;min-width:1.6em}',
+	'.awg-via-index{opacity:.55;min-width:1.6em}',
 	'.awg-via-btn{padding:2px 8px;line-height:1}',
-	'.awg-failopen{margin-top:10px;color:#444}',
-	'.awg-error{color:#c62828;margin-top:4px}',
-	'.awg-warning{color:#ef6c00;margin-top:4px}',
-	'.awg-ok{color:#2e7d32;margin-top:4px}',
-	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.08)}',
+	'.awg-failopen{margin-top:10px}',
+	'.awg-error{color:var(--error-color-high,#c62828);margin-top:4px}',
+	'.awg-warning{color:var(--warn-color-high,#ef6c00);margin-top:4px}',
+	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
+	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-detail-row{display:flex;gap:8px;margin:2px 0;flex-wrap:wrap}',
-	'.awg-detail-label{color:#666;min-width:8em}',
+	'.awg-detail-label{opacity:.7;min-width:8em}',
 	'.awg-diag-heading{font-weight:bold;font-size:1.1em;margin:0 0 6px}',
 	'.awg-diag-raw{white-space:pre-wrap;font-size:.85em;max-height:40vh;overflow:auto}',
 	'@media(max-width:480px){.awg-row-actions .cbi-button{flex:1 1 45%}}'
@@ -276,7 +283,7 @@ return view.extend({
 		}, [ _('Remove') ]);
 		btnRemove.addEventListener('click', function () { self.remove(name); });
 
-		return E('div', { 'class': 'cbi-section awg-row' }, [
+		return E('div', { 'class': 'awg-row' }, [
 			E('div', { 'class': 'awg-row-head' }, [
 				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
 				E('strong', {}, [ name ]),
@@ -296,7 +303,7 @@ return view.extend({
 	renderPaste: function () {
 		var self = this;
 		this.pasteBox = E('textarea', {
-			'class': 'awg-paste',
+			'class': 'cbi-input-textarea awg-paste',
 			'rows': 4,
 			'spellcheck': 'false',
 			'placeholder': _('vpn://…  or  [Interface]\nPrivateKey = …\n[Peer]\nPublicKey = …\nEndpoint = host:port')
@@ -410,7 +417,7 @@ return view.extend({
 		var mode = uci.get('awgsplit', 'main', 'mode') || 'split';
 
 		this.destBox = E('textarea', {
-			'class': 'awg-paste',
+			'class': 'cbi-input-textarea awg-paste',
 			'rows': 5,
 			'spellcheck': 'false',
 			'placeholder': _('1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nOne per line, or separated by spaces and commas. # starts a comment. Addresses and networks only - names are not resolved by the router.')

@@ -16,6 +16,13 @@ carries the UI and its shell helpers.
 | --- | --- |
 | ![A connected tunnel](screenshots/connected.png) | ![Split routing](screenshots/split-routing.png) |
 
+The page carries no palette of its own: colours, fonts and borders come from the
+active theme, so it looks native in all of them. The same page in three:
+
+| bootstrap (dark) | material | openwrt-2020 |
+| --- | --- | --- |
+| ![bootstrap dark](screenshots/theme-dark.png) | ![material](screenshots/theme-material.png) | ![openwrt-2020](screenshots/theme-openwrt2020.png) |
+
 ## Using it in a build
 
 ```
