@@ -31,12 +31,12 @@ var callDump = rpc.declare({ object: 'network.interface', method: 'dump' });
 var STYLE = [
 	'.awg-row{padding:10px 0;border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
-	'.awg-dot{font-size:13px;line-height:1}',
+	'.awg-dot{font-size:15px;line-height:1}',
 	'.awg-dot-up{color:var(--success-color-high,#2e7d32)}',
 	'.awg-dot-wait{color:var(--warn-color-high,#ef6c00)}',
 	'.awg-dot-down{color:var(--error-color-high,#c62828)}',
 	'.awg-state{flex:1;min-width:12em}',
-	'.awg-traffic{opacity:.75;font-variant-numeric:tabular-nums;font-size:.9em}',
+	'.awg-traffic{opacity:.6;font-variant-numeric:tabular-nums;font-size:.9em}',
 	'.awg-row-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
 	'.awg-paste{width:100%;box-sizing:border-box;font-family:var(--font-mono,monospace);font-size:.9em}',
 	'.awg-paste-actions{margin-top:6px}',
@@ -279,6 +279,9 @@ return view.extend({
 			'class': 'cbi-button cbi-button-neutral'
 		}, [ _('Diagnose') ]);
 		btnDiag.addEventListener('click', function () { self.diagnose(name); });
+		/* Only offer the diagnosis while something looks wrong; on a working
+		 * tunnel it is one more button for no reason. */
+		var showDiag = !(up && age >= 0);
 
 		var btnRemove = E('button', {
 			'class': 'cbi-button cbi-button-remove'
@@ -295,7 +298,7 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'awg-row-actions' }, [
-				btnConnect, btnDetails, btnDiag, btnRemove
+				btnConnect, btnDetails, showDiag ? btnDiag : '', btnRemove
 			]),
 			E('div', { 'class': 'awg-details', 'id': 'awg-details-' + name,
 				'style': 'display:none' })
@@ -304,9 +307,11 @@ return view.extend({
 
 	renderPaste: function () {
 		var self = this;
+		var hasAny = awgIfaces().length > 0;
+
 		this.pasteBox = E('textarea', {
 			'class': 'cbi-input-textarea awg-paste',
-			'rows': 4,
+			'rows': 3,
 			'spellcheck': 'false',
 			'placeholder': _('vpn://…  or  [Interface]\nPrivateKey = …\n[Peer]\nPublicKey = …\nEndpoint = host:port')
 		});
@@ -319,11 +324,27 @@ return view.extend({
 		// thing on this page that must never be a no-op.
 		this.addButton.addEventListener('click', function () { self.addTunnel(); });
 
-		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ _('Add a connection') ]),
+		this.pasteBody = E('div', { 'style': hasAny ? 'display:none' : '' }, [
 			this.pasteBox,
 			E('div', { 'class': 'awg-paste-actions' }, [ this.addButton ]),
 			this.feedback
+		]);
+
+		/* Once there is a connection on the page the empty paste box is just a
+		 * wall of blank space; collapse it behind a button until it is wanted. */
+		this.pasteToggle = E('button', {
+			'class': 'cbi-button cbi-button-add'
+		}, [ hasAny ? _('Add another connection') : _('Add a connection') ]);
+		this.pasteToggle.addEventListener('click', function () {
+			var hidden = self.pasteBody.style.display === 'none';
+			self.pasteBody.style.display = hidden ? '' : 'none';
+			if (hidden)
+				self.pasteBox.focus();
+		});
+
+		return E('div', { 'class': 'cbi-section' }, [
+			this.pasteToggle,
+			this.pasteBody
 		]);
 	},
 
@@ -420,7 +441,7 @@ return view.extend({
 
 		this.destBox = E('textarea', {
 			'class': 'cbi-input-textarea awg-paste',
-			'rows': 5,
+			'rows': 3,
 			'spellcheck': 'false',
 			'placeholder': _('1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nOne per line, or separated by spaces and commas. # starts a comment. Addresses and networks only - names are not resolved by the router.')
 		});
@@ -438,7 +459,7 @@ return view.extend({
 		else
 			this.modeSplit.checked = true;
 
-		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply') ]);
+		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply list') ]);
 		this.applyBtn.addEventListener('click', function () { self.applySplit(); });
 
 		var onInput = function () { self.previewDest(); };
@@ -478,7 +499,7 @@ return view.extend({
 		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
 		this.failoverNote = E('div', { 'class': 'awg-route-note' });
-		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply') ]);
+		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply order') ]);
 		this.failoverApply.addEventListener('click', function () { self.applyFailover(); });
 
 		this.updateFailoverNote();
