@@ -61,7 +61,6 @@ uci -q delete awgsplit.rules 2>/dev/null || true
 uci commit awgsplit
 
 uci set awgsplit.main=global
-uci set awgsplit.main.enabled=1
 uci set awgsplit.main.mode="$MODE"
 uci set awgsplit.main.iface="$IFACE"
 uci set awgsplit.main.fail_open="${FAILOPEN:-${OLD_FAILOPEN:-0}}"
@@ -76,7 +75,6 @@ if [ -n "$OLD_RECOVER" ]; then
 fi
 
 uci set awgsplit.rules=rule
-uci set awgsplit.rules.enabled=1
 
 # Egress order: the list the watchdog walks, first healthy one wins. Defaults to
 # the previous order, then to the interface that carries the policy.

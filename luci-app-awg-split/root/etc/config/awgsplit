@@ -1,10 +1,7 @@
 # Split routing as this page understands it. The app rewrites it on Apply; the
 # file exists from the start so 'uci set' never fails with "Entry not found".
 config global 'main'
-	option enabled '1'
 	option mode 'split'
 	option iface ''
-	option dns '1'
 
 config rule 'rules'
-	option enabled '1'

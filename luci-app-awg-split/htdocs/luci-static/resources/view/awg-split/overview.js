@@ -325,7 +325,7 @@ return view.extend({
 			'spellcheck': 'false',
 			'placeholder': _('vpn://…  or  [Interface]\nPrivateKey = …\n[Peer]\nPublicKey = …\nEndpoint = host:port')
 		});
-		this.feedback = E('div', { 'class': 'awg-feedback' });
+		this.feedback = E('div', {});
 		this.addButton = E('button', {
 			'class': 'cbi-button cbi-button-action'
 		}, [ _('Add') ]);
