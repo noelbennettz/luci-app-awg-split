@@ -58,7 +58,7 @@ build must stay on an older UI.
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
-| `root/usr/libexec/awg-split/remove.sh` | remove an interface, its peer, and the policy that named it |
+| `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: first tunnel with a fresh handshake wins |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
@@ -79,9 +79,9 @@ Two separate things decide what happens at boot:
 | Does the failover watchdog run? | **yes** | `/etc/init.d/awgsplit`, enabled by the package's postinst |
 
 *Disconnect* is temporary on purpose: it calls `ifdown`, which does not change
-`auto`, so the tunnel is back after a reboot. To keep one down, open *Details* on
+`auto`, so the tunnel is back after a reboot. To keep one down, open *Settings* on
 its row and clear **Connect when the router boots**; the switch writes `auto=0`,
-takes the interface down now, and the row says "manual start" from then on.
+takes the interface down now, and the row says "not started at boot" from then on.
 `boot.sh --name awg0 --off` does the same from a script. Split routing itself is
 UCI, so it survives a reboot either way.
 
@@ -111,6 +111,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 - No internal vocabulary on screen: no `proto`, `handshake`, `CIDR`, `nftset`.
 - A paste never fails as a whole: unreadable lines are reported and kept.
 - Every action takes effect immediately; there is no Save/Apply to forget.
+- The one hand-off to the standard interface page is explained first, because
+  that page stages changes and can delete the connection this page routes.
+- Removing a connection keeps the split list; it is the part a user retyped
+  from somewhere and a new tunnel can reuse it in one Apply.
 - Address-only routing: the list is what routes, not a DNS lookup, so nothing
   depends on which resolver a client uses.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of

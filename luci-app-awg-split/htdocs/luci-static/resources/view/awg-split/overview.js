@@ -56,6 +56,7 @@ var STYLE = [
 	'.awg-warning{color:var(--warn-color-high,#ef6c00);margin-top:4px}',
 	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
 	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-advanced{margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-auto{margin-top:12px}',
 	'.awg-detail-row{display:flex;gap:8px;margin:2px 0;flex-wrap:wrap}',
 	'.awg-detail-label{opacity:.7;min-width:8em}',
@@ -276,11 +277,11 @@ return view.extend({
 		var btnConnect = E('button', {
 			'class': 'cbi-button cbi-button-' + (up ? 'reset' : 'apply')
 		}, [ up ? _('Disconnect') : _('Connect') ]);
-		btnConnect.addEventListener('click', function () { self.toggle(name, up); });
+		btnConnect.addEventListener('click', function () { self.toggle(name, up, btnConnect); });
 
 		var btnDetails = E('button', {
 			'class': 'cbi-button cbi-button-neutral'
-		}, [ _('Details') ]);
+		}, [ _('Settings') ]);
 		btnDetails.addEventListener('click', function () { self.showDetails(name); });
 
 		var btnDiag = E('button', {
@@ -301,7 +302,7 @@ return view.extend({
 				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
 				E('strong', {}, [ name ]),
 				E('span', { 'class': 'awg-state' }, [
-					state + (autoOn(s) ? '' : ' · ' + _('manual start'))
+					state + (autoOn(s) ? '' : ' · ' + _('not started at boot'))
 				]),
 				E('span', { 'class': 'awg-traffic' }, [
 					f.rx || f.tx ? '↓ ' + humanBytes(f.rx) + '  ↑ ' + humanBytes(f.tx) : ''
@@ -460,7 +461,9 @@ return view.extend({
 		this.destSummary = E('span', { 'class': 'awg-summary-text' });
 		this.destFeedback = E('div', { 'class': 'awg-feedback' });
 		this.setCount = E('div', { 'class': 'awg-setcount' });
-		this.splitNote = E('div', { 'class': 'awg-route-note' });
+		this.modeNote = E('div', { 'class': 'awg-route-note' }, [
+			_('Every destination goes through the tunnel; the list is kept for split mode.')
+		]);
 
 		this.modeGlobal = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'global' });
 		this.modeSplit = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'split' });
@@ -469,8 +472,19 @@ return view.extend({
 		else
 			this.modeSplit.checked = true;
 
-		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply list') ]);
+		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply split routing') ]);
 		this.applyBtn.addEventListener('click', function () { self.applySplit(); });
+
+		/* The list is not read in "all traffic" mode. Leaving an editable box
+		 * there would invite a user to type a list that never routes. */
+		var syncMode = function () {
+			var global = self.modeGlobal.checked;
+			self.destBox.disabled = global;
+			self.modeNote.style.display = global ? '' : 'none';
+		};
+		this.modeGlobal.addEventListener('change', syncMode);
+		this.modeSplit.addEventListener('change', syncMode);
+		syncMode();
 
 		var onInput = function () { self.previewDest(); };
 		this.destBox.addEventListener('input', onInput);
@@ -487,6 +501,7 @@ return view.extend({
 				E('label', { 'class': 'awg-mode' }, [ this.modeSplit, ' ',
 					_('Only the destinations below') ])
 			]),
+			this.modeNote,
 			this.destBox,
 			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn ]),
 			this.destFeedback,
@@ -509,10 +524,11 @@ return view.extend({
 		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
 		this.failoverNote = E('div', { 'class': 'awg-route-note' });
-		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply order') ]);
+		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply failover settings') ]);
 		this.failoverApply.addEventListener('click', function () { self.applyFailover(); });
 
 		this.updateFailoverNote();
+		this.failoverApply.disabled = this.viaOrder.length === 0;
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, [ _('Failover') ]),
@@ -530,6 +546,16 @@ return view.extend({
 
 	applyFailover: function () {
 		var self = this;
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		this.viaOrder = this.viaOrder.filter(function (n) {
+			return names.indexOf(n) >= 0;
+		});
+		if (this.viaOrder.length === 0) {
+			ui.addNotification(null, E('p', {}, [
+				_('Add a connection to choose an egress.')
+			]), 'warning');
+			return Promise.resolve();
+		}
 		this.failoverApply.disabled = true;
 		return fs.exec('/usr/libexec/awg-split/set-egress.sh', [
 			'--via', this.viaOrder.join(' '),
@@ -562,7 +588,24 @@ return view.extend({
 			return;
 		}
 
-		if (!active || String(enabled) !== '1') {
+		/* The advanced page can delete or re-protocol the interface behind this
+		 * page's back. Saying "currently using awg0" while awg0 is gone would
+		 * be worse than saying nothing. */
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		if (active && names.indexOf(active) < 0) {
+			this.failoverNote.textContent = _('Split routing is still set up for %s, which is gone. Apply the list again to use a connection that exists.').format(active);
+			return;
+		}
+
+		/* The list survived the removal of the tunnel that carried it. Saying
+		 * "no tunnel is up" would hide the fact that nothing points the list
+		 * anywhere until it is applied again. */
+		if (!active) {
+			this.failoverNote.textContent = _('The split list is saved but not applied; press Apply split routing.');
+			return;
+		}
+
+		if (String(enabled) !== '1') {
 			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
 				? _('No tunnel is up right now; traffic is using the normal internet connection.')
 				: _('No tunnel is up right now; the listed destinations are blocked.');
@@ -723,25 +766,65 @@ return view.extend({
 	},
 
 
+	/* A tunnel added or removed since the page was drawn must show up in the
+	 * egress order without a manual reload. The UI order is kept, new tunnels
+	 * are appended, and names that no longer exist are dropped. */
+	syncVia: function () {
+		var self = this;
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		var order = (this.viaOrder || []).filter(function (n) {
+			return names.indexOf(n) >= 0;
+		});
+		names.forEach(function (n) {
+			if (order.indexOf(n) < 0)
+				order.push(n);
+		});
+		this.viaOrder = order;
+		if (this.viaBox)
+			this.renderVia();
+		if (this.failoverApply)
+			this.failoverApply.disabled = order.length === 0;
+	},
+
 	reload: function () {
 		var self = this;
 		// uci.load() serves from a cache after the first call, so a new section
 		// written by the helper script is invisible until the cache is dropped.
 		uci.unload('network');
 		return uci.load('network')
-			.then(function () { return self.refresh(); });
+			.then(function () {
+				self.syncVia();
+				return self.refresh();
+			});
 	},
 
 
 
-	toggle: function (name, wasUp) {
+	toggle: function (name, wasUp, btn) {
 		var self = this;
+		if (btn)
+			btn.disabled = true;
 		return fs.exec(wasUp ? '/sbin/ifdown' : '/sbin/ifup', [ name ])
-			.then(function () { return self.reload(); });
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reload();
+			})
+			.catch(function (err) {
+				/* connect/disconnect used to swallow failures: the row simply
+				 * kept its old state and the user had nothing to act on. */
+				if (btn && btn.parentNode)
+					btn.disabled = false;
+				ui.addNotification(null, E('p', {}, [
+					_('Could not change the connection: %s')
+						.format(err && err.message || err)
+				]), 'danger');
+			});
 	},
 
-	/* Same reload path as the Connect button: the row's dot and the "manual
-	 * start" hint both come from data that reload() refreshes. */
+	/* Same reload path as the Connect button: the row's dot and the "not
+	 * started at boot" hint both come from data that reload() refreshes. */
 	setAuto: function (name, on) {
 		var self = this;
 		return fs.exec('/usr/libexec/awg-split/boot.sh',
@@ -913,10 +996,15 @@ return view.extend({
 				E('code', {}, [ String(r[1]) ])
 			]));
 		});
-		box.appendChild(E('a', {
-			'href': L.url('admin/network/network', name),
-			'style': 'display:inline-block;margin-top:6px'
-		}, [ _('Edit every parameter') ]));
+		/* A bare link to the interface page was the one thing on this page that
+		 * jumped somewhere with different rules (staged changes, Save & Apply,
+		 * the protocol itself editable). The button now opens a short
+		 * explanation first, so leaving the page is a deliberate step. */
+		var btnAdvanced = E('button', {
+			'class': 'cbi-button cbi-button-neutral'
+		}, [ _('Advanced settings') ]);
+		btnAdvanced.addEventListener('click', function () { self.showAdvanced(name); });
+		box.appendChild(E('div', { 'class': 'awg-advanced' }, [ btnAdvanced ]));
 
 		/* The switch behind netifd's 'auto' option. Off writes auto=0 and takes
 		 * the tunnel down now, because the option only decides what happens at
@@ -939,9 +1027,28 @@ return view.extend({
 		this.openDetails[name] = true;
 	},
 
+	showAdvanced: function (name) {
+		var open = function () {
+			ui.hideModal();
+			location.href = L.url('admin/network/network', name);
+		};
+		var cancel = E('button', { 'class': 'btn cbi-button' }, [ _('Cancel') ]);
+		cancel.addEventListener('click', ui.hideModal);
+		var go = E('button', { 'class': 'btn cbi-button cbi-button-action' },
+			[ _('Open the interface page') ]);
+		go.addEventListener('click', open);
+
+		ui.showModal(_('Advanced settings'), [
+			E('p', {}, [
+				_('The rest of the connection settings live on the router\'s standard interface page. That page is a separate form with its own Save & Apply, and changing the protocol or deleting the connection there leaves split routing pointing at nothing.')
+			]),
+			E('div', { 'class': 'right' }, [ cancel, ' ', go ])
+		]);
+	},
+
 	remove: function (name) {
 		var self = this;
-		var text = _('Remove %s? The interface, its keys and its peer are deleted, and the tunnel stops.')
+		var text = _('Remove %s? The interface, its keys and its peer are deleted, and the tunnel stops. The split list is kept.')
 			.format(name);
 
 		if (!confirm(text))

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Remove an interface and everything that belongs to it: the peer sections that
 # reference it, the interface itself, and the split-routing policy if that
-# interface was the one carrying it. Nothing is left behind for the next scan to
-# trip over.
+# interface was the one carrying it. The split list itself is kept: it is the
+# user's work, and a new tunnel can be pointed at it again in one Apply.
 #
 # Usage: remove.sh awg0
 set -e
@@ -19,12 +19,23 @@ uci -q delete "network.$NAME" || true
 uci commit network
 
 # A policy that names a removed interface makes pbr log "unknown interface" on
-# every start and route nothing, so it goes with the interface.
+# every start and route nothing, so it goes with the interface. The destination
+# list and the failover settings are the user's own work: they stay, so a new
+# connection can be pointed at the same list without retyping it. Only the dead
+# name is dropped from the egress order.
+VIA=$(uci -q get awgsplit.rules.via || true)
+if [ -n "$VIA" ]; then
+	uci -q delete awgsplit.rules.via 2>/dev/null || true
+	for i in $VIA; do
+		[ "$i" = "$NAME" ] || uci add_list "awgsplit.rules.via=$i"
+	done
+	uci commit awgsplit
+fi
+
 if [ "$(uci -q get awgsplit.main.iface)" = "$NAME" ]; then
 	uci -q delete pbr.awgsplit_main 2>/dev/null || true
 	uci commit pbr
-	uci -q delete awgsplit.main 2>/dev/null || true
-	uci -q delete awgsplit.rules 2>/dev/null || true
+	uci -q delete awgsplit.main.iface 2>/dev/null || true
 	uci commit awgsplit
 	/etc/init.d/pbr reload >/dev/null 2>&1 || true
 fi

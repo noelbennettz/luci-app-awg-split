@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 18:24+0800\n"
-"PO-Revision-Date: 2026-12-02 20:00+0800\n"
+"POT-Creation-Date: 2026-12-02 20:05+0800\n"
+"PO-Revision-Date: 2026-12-02 20:15+0800\n"
 "Last-Translator: \n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -239,10 +239,6 @@ msgstr "Подключить"
 msgid "Disconnect"
 msgstr "Отключить"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
-msgid "Details"
-msgstr "Подробности"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:289
 msgid "Diagnose"
 msgstr "Диагностика"
@@ -250,10 +246,6 @@ msgstr "Диагностика"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:297
 msgid "Remove"
 msgstr "Удалить"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
-msgid "manual start"
-msgstr "ручной запуск"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:327
 msgid ""
@@ -311,10 +303,6 @@ msgid ""
 "Addresses and networks only - names are not resolved by the router."
 msgstr "1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nПо одному в строке или через пробелы и запятые. # начинает комментарий. Только адреса и сети — имена маршрутизатор не разрешает."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:473
-msgid "Apply list"
-msgstr "Применить список"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:484
 msgid "Split routing"
 msgstr "Раздельная маршрутизация"
@@ -326,10 +314,6 @@ msgstr "Весь трафик через VPN"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:489
 msgid "Only the destinations below"
 msgstr "Только указанные ниже адреса"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:513
-msgid "Apply order"
-msgstr "Применить порядок"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:519
 msgid "Failover"
@@ -564,10 +548,6 @@ msgstr "случайные трейлеры"
 msgid "cookies off"
 msgstr "cookie отключены"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:920
-msgid "Edit every parameter"
-msgstr "Изменить все параметры"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:933
 msgid "Connect when the router boots"
 msgstr "Подключаться при загрузке маршрутизатора"
@@ -576,14 +556,84 @@ msgstr "Подключаться при загрузке маршрутизат�
 msgid "Off means the tunnel stays down after a reboot until you press Connect."
 msgstr "Если выключено, после перезагрузки туннель остаётся опущенным, пока вы не нажмёте «Подключить»."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:945
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1008
 #, javascript-format
 msgid ""
-"Remove %s? The interface, its keys and its peer are deleted, and the tunnel "
-"stops."
-msgstr "Удалить %s? Интерфейс, его ключи и пир будут удалены, туннель остановится."
+"Remove %s? The interface, its keys and its peer are deleted, and the "
+"tunnel stops. The split list is kept."
+msgstr ""
+"Удалить %s? Интерфейс, его ключи и пир будут удалены, туннель "
+"остановится. Список разделения сохранится."
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:960
 #, javascript-format
 msgid "Could not remove %s: %s"
 msgstr "Не удалось удалить %s: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
+msgid "Settings"
+msgstr "Настройки"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
+msgid "not started at boot"
+msgstr "не запускается при загрузке"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:465
+msgid ""
+"Every destination goes through the tunnel; the list is kept for split "
+"mode."
+msgstr ""
+"Весь трафик идёт через туннель; список сохранён для режима разделения."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
+msgid "Apply split routing"
+msgstr "Применить раздельную маршрутизацию"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
+msgid "Apply failover settings"
+msgstr "Применить настройки отказоустойчивости"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
+msgid "The split list is saved but not applied; press Apply split routing."
+msgstr ""
+"Список разделения сохранён, но не применён; нажмите «Применить раздельную "
+"маршрутизацию»."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Could not change the connection: %s"
+msgstr "Не удалось изменить подключение: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:962
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:998
+msgid "Advanced settings"
+msgstr "Дополнительные настройки"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:992
+msgid "Cancel"
+msgstr "Отмена"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:995
+msgid "Open the interface page"
+msgstr "Открыть страницу интерфейса"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1000
+msgid ""
+"The rest of the connection settings live on the router's standard "
+"interface page. That page is a separate form with its own Save & Apply, "
+"and changing the protocol or deleting the connection there leaves split "
+"routing pointing at nothing."
+msgstr ""
+"Остальные параметры подключения находятся на стандартной странице "
+"интерфейсов роутера. Это отдельная форма со своей кнопкой «Сохранить и "
+"применить»; если сменить там протокол или удалить подключение, раздельная "
+"маршрутизация останется без интерфейса."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:596
+#, javascript-format
+msgid ""
+"Split routing is still set up for %s, which is gone. Apply the list again "
+"to use a connection that exists."
+msgstr ""
+"Раздельная маршрутизация всё ещё настроена на %s, которого больше нет. "
+"Примените список снова, чтобы использовать существующее подключение."

@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 18:24+0800\n"
-"PO-Revision-Date: 2026-12-02 20:00+0800\n"
+"POT-Creation-Date: 2026-12-02 20:05+0800\n"
+"PO-Revision-Date: 2026-12-02 20:15+0800\n"
 "Last-Translator: \n"
 "Language-Team: Spanish\n"
 "Language: es\n"
@@ -239,10 +239,6 @@ msgstr "Conectar"
 msgid "Disconnect"
 msgstr "Desconectar"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
-msgid "Details"
-msgstr "Detalles"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:289
 msgid "Diagnose"
 msgstr "Diagnosticar"
@@ -250,10 +246,6 @@ msgstr "Diagnosticar"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:297
 msgid "Remove"
 msgstr "Eliminar"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
-msgid "manual start"
-msgstr "inicio manual"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:327
 msgid ""
@@ -311,10 +303,6 @@ msgid ""
 "Addresses and networks only - names are not resolved by the router."
 msgstr "1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nUna por línea, o separadas por espacios y comas. # inicia un comentario. Solo direcciones y redes: el enrutador no resuelve nombres."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:473
-msgid "Apply list"
-msgstr "Aplicar lista"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:484
 msgid "Split routing"
 msgstr "Enrutamiento dividido"
@@ -326,10 +314,6 @@ msgstr "Todo el tráfico por la VPN"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:489
 msgid "Only the destinations below"
 msgstr "Solo los destinos siguientes"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:513
-msgid "Apply order"
-msgstr "Aplicar orden"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:519
 msgid "Failover"
@@ -564,10 +548,6 @@ msgstr "colas aleatorias"
 msgid "cookies off"
 msgstr "cookies desactivadas"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:920
-msgid "Edit every parameter"
-msgstr "Editar todos los parámetros"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:933
 msgid "Connect when the router boots"
 msgstr "Conectar al arrancar el enrutador"
@@ -576,14 +556,85 @@ msgstr "Conectar al arrancar el enrutador"
 msgid "Off means the tunnel stays down after a reboot until you press Connect."
 msgstr "Desactivado, el túnel queda caído tras reiniciar hasta que pulses Conectar."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:945
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1008
 #, javascript-format
 msgid ""
-"Remove %s? The interface, its keys and its peer are deleted, and the tunnel "
-"stops."
-msgstr "¿Eliminar %s? Se borran la interfaz, sus claves y su par, y el túnel se detiene."
+"Remove %s? The interface, its keys and its peer are deleted, and the "
+"tunnel stops. The split list is kept."
+msgstr ""
+"¿Eliminar %s? Se borran la interfaz, sus claves y su par, y el túnel se "
+"detiene. La lista de destinos se conserva."
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:960
 #, javascript-format
 msgid "Could not remove %s: %s"
 msgstr "No se pudo eliminar %s: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
+msgid "Settings"
+msgstr "Ajustes"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
+msgid "not started at boot"
+msgstr "no se inicia al arrancar"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:465
+msgid ""
+"Every destination goes through the tunnel; the list is kept for split "
+"mode."
+msgstr ""
+"Todos los destinos pasan por el túnel; la lista se conserva para el modo "
+"dividido."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
+msgid "Apply split routing"
+msgstr "Aplicar enrutamiento dividido"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
+msgid "Apply failover settings"
+msgstr "Aplicar ajustes de conmutación por error"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
+msgid "The split list is saved but not applied; press Apply split routing."
+msgstr ""
+"La lista de destinos está guardada pero no aplicada; pulsa Aplicar "
+"enrutamiento dividido."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Could not change the connection: %s"
+msgstr "No se pudo cambiar la conexión: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:962
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:998
+msgid "Advanced settings"
+msgstr "Ajustes avanzados"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:992
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:995
+msgid "Open the interface page"
+msgstr "Abrir la página de interfaces"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1000
+msgid ""
+"The rest of the connection settings live on the router's standard "
+"interface page. That page is a separate form with its own Save & Apply, "
+"and changing the protocol or deleting the connection there leaves split "
+"routing pointing at nothing."
+msgstr ""
+"El resto de los ajustes de la conexión están en la página estándar de "
+"interfaces del enrutador. Es un formulario aparte con su propio Guardar y "
+"aplicar; cambiar allí el protocolo o borrar la conexión deja el "
+"enrutamiento dividido sin destino."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:596
+#, javascript-format
+msgid ""
+"Split routing is still set up for %s, which is gone. Apply the list again "
+"to use a connection that exists."
+msgstr ""
+"El enrutamiento dividido sigue configurado para %s, que ya no existe. "
+"Aplica la lista de nuevo para usar una conexión que exista."

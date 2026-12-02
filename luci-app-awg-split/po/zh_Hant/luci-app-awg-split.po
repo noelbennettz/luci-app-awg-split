@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 18:24+0800\n"
-"PO-Revision-Date: 2026-12-02 21:00+0800\n"
+"POT-Creation-Date: 2026-12-02 20:05+0800\n"
+"PO-Revision-Date: 2026-12-02 20:15+0800\n"
 "Last-Translator: \n"
 "Language-Team: Traditional Chinese\n"
 "Language: zh_Hant\n"
@@ -239,10 +239,6 @@ msgstr "連線"
 msgid "Disconnect"
 msgstr "中斷"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
-msgid "Details"
-msgstr "詳情"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:289
 msgid "Diagnose"
 msgstr "診斷"
@@ -250,10 +246,6 @@ msgstr "診斷"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:297
 msgid "Remove"
 msgstr "移除"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
-msgid "manual start"
-msgstr "需手動連線"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:327
 msgid ""
@@ -321,10 +313,6 @@ msgstr ""
 "\n"
 "每行一條，或以空格與逗號分隔。# 之後是註解。只能填位址與網段，路由器不解析名稱。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:473
-msgid "Apply list"
-msgstr "套用清單"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:484
 msgid "Split routing"
 msgstr "分流"
@@ -336,10 +324,6 @@ msgstr "全部流量走 VPN"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:489
 msgid "Only the destinations below"
 msgstr "只有下面的目的地"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:513
-msgid "Apply order"
-msgstr "套用順序"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:519
 msgid "Failover"
@@ -574,10 +558,6 @@ msgstr "隨機尾碼"
 msgid "cookies off"
 msgstr "關閉 cookie"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:920
-msgid "Edit every parameter"
-msgstr "編輯所有參數"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:933
 msgid "Connect when the router boots"
 msgstr "開機時自動連線"
@@ -586,14 +566,73 @@ msgstr "開機時自動連線"
 msgid "Off means the tunnel stays down after a reboot until you press Connect."
 msgstr "關閉後，重新開機不會自動連線，要按「連線」才會建立。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:945
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1008
 #, javascript-format
 msgid ""
-"Remove %s? The interface, its keys and its peer are deleted, and the tunnel "
-"stops."
-msgstr "移除 %s？介面、金鑰與對端都會刪除，連線也會停止。"
+"Remove %s? The interface, its keys and its peer are deleted, and the "
+"tunnel stops. The split list is kept."
+msgstr "要移除 %s 嗎？介面、金鑰與對端會被刪除，隧道隨即停止。分流清單會保留。"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:960
 #, javascript-format
 msgid "Could not remove %s: %s"
 msgstr "無法移除 %s：%s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
+msgid "Settings"
+msgstr "設定"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
+msgid "not started at boot"
+msgstr "開機時不啟動"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:465
+msgid ""
+"Every destination goes through the tunnel; the list is kept for split "
+"mode."
+msgstr "所有目的地都走隧道；清單會保留供分流模式使用。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
+msgid "Apply split routing"
+msgstr "套用分流"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
+msgid "Apply failover settings"
+msgstr "套用容錯設定"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
+msgid "The split list is saved but not applied; press Apply split routing."
+msgstr "分流清單已儲存但尚未套用；請按「套用分流」。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Could not change the connection: %s"
+msgstr "無法變更連線：%s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:962
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:998
+msgid "Advanced settings"
+msgstr "進階設定"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:992
+msgid "Cancel"
+msgstr "取消"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:995
+msgid "Open the interface page"
+msgstr "開啟介面頁面"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1000
+msgid ""
+"The rest of the connection settings live on the router's standard "
+"interface page. That page is a separate form with its own Save & Apply, "
+"and changing the protocol or deleting the connection there leaves split "
+"routing pointing at nothing."
+msgstr "其餘連線設定位於路由器的標準介面頁面。那是另一張表單，有自己的「儲存並套用」；在那裡變更通訊協定或刪除連線，會讓分流失去指向的介面。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:596
+#, javascript-format
+msgid ""
+"Split routing is still set up for %s, which is gone. Apply the list again "
+"to use a connection that exists."
+msgstr "分流仍指向 %s，但它已不存在。請重新套用清單，改用現有的連線。"

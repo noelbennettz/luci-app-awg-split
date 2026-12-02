@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 18:24+0800\n"
-"PO-Revision-Date: 2026-12-02 20:00+0800\n"
+"POT-Creation-Date: 2026-12-02 20:05+0800\n"
+"PO-Revision-Date: 2026-12-02 20:15+0800\n"
 "Last-Translator: \n"
 "Language-Team: Arabic\n"
 "Language: ar\n"
@@ -239,10 +239,6 @@ msgstr "اتّصال"
 msgid "Disconnect"
 msgstr "قطع الاتصال"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
-msgid "Details"
-msgstr "التفاصيل"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:289
 msgid "Diagnose"
 msgstr "تشخيص"
@@ -250,10 +246,6 @@ msgstr "تشخيص"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:297
 msgid "Remove"
 msgstr "إزالة"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
-msgid "manual start"
-msgstr "بدء يدوي"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:327
 msgid ""
@@ -311,10 +303,6 @@ msgid ""
 "Addresses and networks only - names are not resolved by the router."
 msgstr "1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nواحد في كل سطر، أو مفصولة بمسافات وفواصل. # يبدأ تعليقًا. عناوين وشبكات فقط — الموجّه لا يحلّ الأسماء."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:473
-msgid "Apply list"
-msgstr "تطبيق القائمة"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:484
 msgid "Split routing"
 msgstr "توجيه مقسّم"
@@ -326,10 +314,6 @@ msgstr "كل الحركة عبر VPN"
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:489
 msgid "Only the destinations below"
 msgstr "الوجهات أدناه فقط"
-
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:513
-msgid "Apply order"
-msgstr "تطبيق الترتيب"
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:519
 msgid "Failover"
@@ -564,10 +548,6 @@ msgstr "ذيول عشوائية"
 msgid "cookies off"
 msgstr "ملفات تعريف الارتباط معطّلة"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:920
-msgid "Edit every parameter"
-msgstr "تحرير كل المعاملات"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:933
 msgid "Connect when the router boots"
 msgstr "الاتصال عند إقلاع الموجّه"
@@ -576,14 +556,80 @@ msgstr "الاتصال عند إقلاع الموجّه"
 msgid "Off means the tunnel stays down after a reboot until you press Connect."
 msgstr "عند الإيقاف يبقى النفق متوقفًا بعد إعادة التشغيل حتى تضغط «اتّصال»."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:945
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1008
 #, javascript-format
 msgid ""
-"Remove %s? The interface, its keys and its peer are deleted, and the tunnel "
-"stops."
-msgstr "إزالة %s؟ تُحذف الواجهة ومفاتيحها ونظيرها، ويتوقف النفق."
+"Remove %s? The interface, its keys and its peer are deleted, and the "
+"tunnel stops. The split list is kept."
+msgstr ""
+"هل تريد إزالة %s؟ تُحذف الواجهة ومفاتيحها ونظيرها ويتوقف النفق. تُحفظ "
+"قائمة التقسيم."
 
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:960
 #, javascript-format
 msgid "Could not remove %s: %s"
 msgstr "تعذّرت إزالة %s: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:284
+msgid "Settings"
+msgstr "الإعدادات"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:305
+msgid "not started at boot"
+msgstr "لا يبدأ عند الإقلاع"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:465
+msgid ""
+"Every destination goes through the tunnel; the list is kept for split "
+"mode."
+msgstr "جميع الوجهات تمر عبر النفق؛ تُحفظ القائمة لوضع التوجيه المقسّم."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
+msgid "Apply split routing"
+msgstr "تطبيق توجيه مقسّم"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
+msgid "Apply failover settings"
+msgstr "تطبيق إعدادات تجاوز الفشل"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
+msgid "The split list is saved but not applied; press Apply split routing."
+msgstr "قائمة التقسيم محفوظة لكنها غير مطبّقة؛ اضغط «تطبيق توجيه مقسّم»."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Could not change the connection: %s"
+msgstr "تعذّر تغيير الاتصال: %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:962
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:998
+msgid "Advanced settings"
+msgstr "إعدادات متقدمة"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:992
+msgid "Cancel"
+msgstr "إلغاء"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:995
+msgid "Open the interface page"
+msgstr "فتح صفحة الواجهة"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1000
+msgid ""
+"The rest of the connection settings live on the router's standard "
+"interface page. That page is a separate form with its own Save & Apply, "
+"and changing the protocol or deleting the connection there leaves split "
+"routing pointing at nothing."
+msgstr ""
+"بقية إعدادات الاتصال موجودة في صفحة الواجهات القياسية للراوتر. إنها "
+"استمارة منفصلة لها زر «حفظ وتطبيق» خاص بها؛ وتغيير البروتوكول أو حذف "
+"الاتصال هناك يترك التوجيه المقسّم بلا وجهة."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:596
+#, javascript-format
+msgid ""
+"Split routing is still set up for %s, which is gone. Apply the list again "
+"to use a connection that exists."
+msgstr ""
+"توجيه التقسيم ما زال مضبوطًا على %s، وهو غير موجود. طبّق القائمة مرة أخرى "
+"لاستخدام اتصال موجود."
