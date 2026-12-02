@@ -8,7 +8,7 @@
 # into a firmware build:
 #
 #   shellcheck  the five helper scripts and the procd init script
-#   msgfmt      all five translations compile, keep their format strings and
+#   msgfmt      all six translations compile, keep their format strings and
 #               have no string left in English
 #   node --check the three LuCI modules parse
 #   YAML        the workflow itself parses

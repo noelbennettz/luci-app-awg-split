@@ -37,12 +37,13 @@ src-git awgsplit https://github.com/noelbennettz/luci-app-awg-split.git;main
 then select `CONFIG_PACKAGE_luci-app-awg-split=y`. Runtime dependencies
 (`luci-base`, `luci-proto-amneziawg`, `pbr`) are declared in the Makefile.
 
-The page speaks the six official languages of the United Nations: Arabic,
-Chinese, English, French, Russian and Spanish. English is the source language,
-so it has no catalogue of its own; `luci.mk` turns each other directory under
-`po/` into a package — `luci-i18n-awg-split-ar`, `-es`, `-fr`, `-ru` and
-`-zh-cn` — and installing one adds this page's strings to that language in
-LuCI's *System → System → Language* menu.
+The page speaks seven languages: the six official languages of the United
+Nations — Arabic, Chinese, English, French, Russian and Spanish — plus
+Traditional Chinese. English is the source language, so it has no catalogue of
+its own; `luci.mk` turns each other directory under `po/` into a package —
+`luci-i18n-awg-split-ar`, `-es`, `-fr`, `-ru`, `-zh-cn` and `-zh-tw` — and
+installing one adds this page's strings to that language in LuCI's
+*System → System → Language* menu.
 
 Because `src-git` follows the branch, a firmware release records the commit it
 built from in its own `SOURCES.txt`; pin with `;^<commit>` in the feed line if a
@@ -63,7 +64,7 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
 | `root/usr/libexec/awg-split/status.sh` | is pbr running, how many rules |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
-| `po/ar/`, `po/es/`, `po/fr/`, `po/ru/`, `po/zh_Hans/` | the five catalogues; English is the source language, so it has none |
+| `po/ar/`, `po/es/`, `po/fr/`, `po/ru/`, `po/zh_Hans/`, `po/zh_Hant/` | the six catalogues; English is the source language, so it has none |
 | `po/templates/` | the `.pot` the translations were made from (regenerate with `xgettext`) |
 | `screenshots/` | what the page looks like |
 | `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML |
