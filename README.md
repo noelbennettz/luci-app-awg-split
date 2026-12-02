@@ -13,9 +13,9 @@ carries the UI and its shell helpers.
 
 ## Screenshots
 
-| Connected | Split routing and egress order |
+| Two connected tunnels | Split routing and egress order |
 | --- | --- |
-| ![A connected tunnel](screenshots/connected.png) | ![Split routing](screenshots/split-routing.png) |
+| ![Two connected tunnels](screenshots/connected.png) | ![Split routing](screenshots/split-routing.png) |
 
 The page carries no palette of its own: colours, fonts and borders come from the
 active theme, so it looks native in all of them. The same page in three:

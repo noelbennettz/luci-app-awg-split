@@ -38,7 +38,7 @@ var STYLE = [
 	'.awg-state{flex:1;min-width:12em}',
 	'.awg-traffic{opacity:.6;font-variant-numeric:tabular-nums;font-size:.9em}',
 	'.awg-row-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
-	'.awg-paste{width:100%;box-sizing:border-box;font-family:var(--font-mono,monospace);font-size:.9em}',
+	'.awg-paste{width:100%;box-sizing:border-box;min-height:0;font-family:var(--font-mono,monospace);font-size:.9em}',
 	'.awg-paste-actions{margin-top:6px}',
 	'.awg-modes{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}',
 	'.awg-mode{display:flex;align-items:center;gap:6px;cursor:pointer}',
@@ -88,6 +88,14 @@ function labelOf(name) {
 		return x['.name'] === name;
 	})[0];
 	return s && s.description ? s.description : '';
+}
+
+/* A UCI list option comes back as an array for two or more values and as a
+ * plain string for one; every consumer needs the same shape. */
+function listOf(v) {
+	if (v === undefined || v === null || v === '')
+		return [];
+	return Array.isArray(v) ? v : [ v ];
 }
 
 /* netifd's default for 'auto' is yes, so a missing option means "on" - an older
@@ -755,9 +763,13 @@ return view.extend({
 	viaFromUci: function () {
 		var names = awgIfaces().map(function (s) { return s['.name']; });
 		var saved = uci.get('awgsplit', 'rules', 'via');
-		var order = saved ? String(saved).split(/\s+/).filter(function (n) {
-			return n.length > 0;
-		}) : [];
+		var order = [];
+		listOf(saved).forEach(function (v) {
+			String(v).split(/\s+/).forEach(function (n) {
+				if (n.length > 0)
+					order.push(n);
+			});
+		});
 		order = order.filter(function (n) { return names.indexOf(n) >= 0; });
 		names.forEach(function (n) {
 			if (order.indexOf(n) < 0)
@@ -1145,7 +1157,7 @@ return view.extend({
 
 		var rows = [
 			[ _('Server'), (peer.endpoint_host || '?') + ':' + (peer.endpoint_port || '') ],
-			[ _('Address'), (iface.addresses || []).join(', ') || '—' ],
+			[ _('Address'), listOf(iface.addresses).join(', ') || '—' ],
 			[ _('Private key'), maskKey(iface.private_key) ],
 			[ _('Server key'), peer.public_key || '—' ],
 			[ _('MTU'), iface.mtu || _('automatic') ],
@@ -1274,8 +1286,9 @@ return view.extend({
 		var lines = [ '[Interface]',
 			'PrivateKey = ' + (iface.private_key || '') ];
 
-		if ((iface.addresses || []).length)
-			lines.push('Address = ' + iface.addresses.join(', '));
+		var addrs = listOf(iface.addresses);
+		if (addrs.length)
+			lines.push('Address = ' + addrs.join(', '));
 		if (iface.mtu)
 			lines.push('MTU = ' + iface.mtu);
 
@@ -1305,7 +1318,7 @@ return view.extend({
 			lines.push('PresharedKey = ' + peer.preshared_key);
 		lines.push('Endpoint = ' + (peer.endpoint_host || '') + ':' +
 			(peer.endpoint_port || '51820'));
-		lines.push('AllowedIPs = ' + ((peer.allowed_ips || []).join(', ') ||
+		lines.push('AllowedIPs = ' + (listOf(peer.allowed_ips).join(', ') ||
 			'0.0.0.0/0'));
 		if (peer.persistent_keepalive)
 			lines.push('PersistentKeepalive = ' + peer.persistent_keepalive);
