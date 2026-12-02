@@ -73,7 +73,7 @@ printf '%s' "$AIPS" | while IFS= read -r a; do
 	[ -n "$a" ] || continue
 	uci add_list "network.$PEERSEC.allowed_ips=$a"
 done
-[ -n "$(uci -q get network.$PEERSEC.allowed_ips)" ] || \
+[ -n "$(uci -q get "network.$PEERSEC.allowed_ips")" ] || \
 	uci add_list "network.$PEERSEC.allowed_ips=0.0.0.0/0"
 uci set "network.$PEERSEC.endpoint_host=$EHOST"
 uci set "network.$PEERSEC.endpoint_port=${EPORT:-51820}"

@@ -1,4 +1,5 @@
 #!/bin/sh /etc/rc.common
+# shellcheck disable=SC2034  # USE_PROCD/START/STOP are read by /etc/rc.common, not by this file
 # Procd keeps the failover loop alive. It does nothing until at least one tunnel
 # exists (awgsplit.rules.via empty), so starting it at boot before the network is
 # up is harmless.

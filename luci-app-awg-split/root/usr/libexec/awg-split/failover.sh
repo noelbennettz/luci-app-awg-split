@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 'local' is part of busybox ash, which is what OpenWrt runs
 # Keep the split-routing policy pointed at the first tunnel that is actually
 # alive.
 #
@@ -31,7 +32,7 @@ fail_open() { uci -q get awgsplit.main.fail_open || echo 0; }
 stale_limit() { uci -q get awgsplit.main.probe_stale || echo 180; }
 
 healthy() {
-	local iface=$1 hs now age limit
+	local iface="$1" hs now age limit
 	[ "$(ubus call "network.interface.$iface" status 2>/dev/null \
 		| jsonfilter -e '@.up' 2>/dev/null)" = "true" ] || return 1
 	hs=$(awg show "$iface" latest-handshakes 2>/dev/null | awk 'NR==1 {print $2}')
@@ -47,7 +48,7 @@ healthy() {
 }
 
 apply_state() {
-	local iface=$1 enabled=$2
+	local iface="$1" enabled="$2"
 	uci set "pbr.$POLICY.interface=$iface"
 	uci set "pbr.$POLICY.enabled=$enabled"
 	uci commit pbr

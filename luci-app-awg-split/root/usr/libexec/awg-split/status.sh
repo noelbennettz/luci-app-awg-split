@@ -11,11 +11,10 @@ set -u
 running=0
 /etc/init.d/pbr status >/dev/null 2>&1 && running=1
 
-rules=0
 v4=$(uci -q get awgsplit.rules.dest 2>/dev/null || true)
 v6=$(uci -q get awgsplit.rules.dest6 2>/dev/null || true)
-for v in $v4 $v6; do
-	rules=$((rules + 1))
-done
+# shellcheck disable=SC2086  # word splitting is the point: count the entries
+set -- $v4 $v6
+rules=$#
 
 printf '{"running":%d,"rules":%d}\n' "$running" "$rules"

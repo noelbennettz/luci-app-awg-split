@@ -11,7 +11,12 @@
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
 set -e
 
-IFACE=; MODE=split; V4=; V6=; VIA=; FAILOPEN=
+IFACE=''
+MODE='split'
+V4=''
+V6=''
+VIA=''
+FAILOPEN=''
 
 while [ $# -gt 0 ]; do
 	case "$1" in
