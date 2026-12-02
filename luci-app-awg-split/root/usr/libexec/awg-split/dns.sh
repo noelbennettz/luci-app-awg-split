@@ -35,7 +35,7 @@ set -u
 
 DNSMASQ='dhcp.@dnsmasq[0]'
 
-# shellcheck source=common.sh
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
 . /usr/libexec/awg-split/common.sh
 
 log() { logger -t awgsplit "$*"; }

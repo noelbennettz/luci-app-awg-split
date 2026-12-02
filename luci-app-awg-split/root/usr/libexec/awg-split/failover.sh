@@ -22,7 +22,7 @@ set -u
 
 POLICY=awgsplit_main
 
-# shellcheck source=common.sh
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
 . /usr/libexec/awg-split/common.sh
 
 log() { logger -t awgsplit "$*"; }

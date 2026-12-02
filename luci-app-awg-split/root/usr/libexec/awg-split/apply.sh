@@ -13,7 +13,7 @@
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
 set -e
 
-# shellcheck source=common.sh
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
 . /usr/libexec/awg-split/common.sh
 
 IFACE=''

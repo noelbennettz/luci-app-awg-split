@@ -10,7 +10,7 @@
 #               [--awg option=value]...
 set -e
 
-# shellcheck source=common.sh
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
 . /usr/libexec/awg-split/common.sh
 
 NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=
