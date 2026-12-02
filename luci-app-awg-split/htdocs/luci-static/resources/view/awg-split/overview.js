@@ -578,12 +578,15 @@ return view.extend({
 
 		var active = uci.get('pbr', 'awgsplit_main', 'interface');
 		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
+		/* pbr stores the policy interface as a list; LuCI hands back an array
+		 * for a list option, a string after the watchdog has rewritten it. */
+		var activeList = Array.isArray(active) ? active : (active ? [ active ] : []);
 
 		/* Before the first Apply there is no policy at all, and "no tunnel is up"
 		 * would be a lie on a page that shows two connected tunnels above. */
 		var hasList = !!(uci.get('awgsplit', 'rules', 'dest') ||
 			uci.get('awgsplit', 'rules', 'dest6'));
-		if (!active && !hasList) {
+		if (!activeList.length && !hasList) {
 			this.failoverNote.textContent = _('Nothing is routed through a tunnel yet; apply a list under Split routing first.');
 			return;
 		}
@@ -592,15 +595,17 @@ return view.extend({
 		 * page's back. Saying "currently using awg0" while awg0 is gone would
 		 * be worse than saying nothing. */
 		var names = awgIfaces().map(function (s) { return s['.name']; });
-		if (active && names.indexOf(active) < 0) {
-			this.failoverNote.textContent = _('Split routing is still set up for %s, which is gone. Apply the list again to use a connection that exists.').format(active);
+		if (activeList.length && !activeList.some(function (n) {
+			return names.indexOf(n) >= 0;
+		})) {
+			this.failoverNote.textContent = _('Split routing is still set up for %s, which is gone. Apply the list again to use a connection that exists.').format(activeList.join(', '));
 			return;
 		}
 
 		/* The list survived the removal of the tunnel that carried it. Saying
 		 * "no tunnel is up" would hide the fact that nothing points the list
 		 * anywhere until it is applied again. */
-		if (!active) {
+		if (!activeList.length) {
 			this.failoverNote.textContent = _('The split list is saved but not applied; press Apply split routing.');
 			return;
 		}
@@ -611,7 +616,7 @@ return view.extend({
 				: _('No tunnel is up right now; the listed destinations are blocked.');
 		}
 		else {
-			this.failoverNote.textContent = _('Currently using %s.').format(active);
+			this.failoverNote.textContent = _('Currently using %s.').format(activeList.join(', '));
 		}
 	},
 
