@@ -1,0 +1,28 @@
+{
+	"luci-app-awg-split": {
+		"description": "Grant access to the AmneziaWG one-page UI",
+		"read": {
+			"ubus": {
+				"network.interface": [ "dump" ],
+				"network": [ "get_proto_handlers" ],
+				"service": [ "list" ]
+			},
+			"uci": [ "network", "awgsplit", "pbr" ],
+			"file": {
+				"/usr/bin/awg": [ "exec" ]
+			}
+		},
+		"write": {
+			"uci": [ "network", "awgsplit" ],
+			"file": {
+				"/sbin/ifup": [ "exec" ],
+				"/sbin/ifdown": [ "exec" ],
+				"/usr/libexec/awg-split/add.sh": [ "exec" ],
+				"/usr/libexec/awg-split/remove.sh": [ "exec" ],
+				"/usr/libexec/awg-split/apply.sh": [ "exec" ],
+				"/usr/libexec/awg-split/status.sh": [ "exec" ],
+				"/usr/libexec/awg-split/diag.sh": [ "exec" ]
+			}
+		}
+	}
+}

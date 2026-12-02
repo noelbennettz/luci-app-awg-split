@@ -1,0 +1,94 @@
+#!/bin/sh
+# Create an AmneziaWG interface and its peer.
+#
+# Every value arrives as its own argv element, so nothing a user pastes is ever
+# evaluated by a shell. The interface name is chosen by the UI (awg0, awg1, ...).
+#
+# Usage: add.sh --name awg0 --private-key K [--address A]... [--mtu N]
+#               --peer-key K [--psk K] --endpoint-host H --endpoint-port P
+#               [--allowed-ip A]... [--keepalive N] [--awg option=value]...
+set -e
+
+NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=
+ADDRS=""; AIPS=""; AWGS=""
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--name)          NAME=$2; shift 2 ;;
+		--private-key)   KEY=$2; shift 2 ;;
+		--mtu)           MTU=$2; shift 2 ;;
+		--address)       ADDRS="$ADDRS$2
+"; shift 2 ;;
+		--peer-key)      PEER=$2; shift 2 ;;
+		--psk)           PSK=$2; shift 2 ;;
+		--endpoint-host) EHOST=$2; shift 2 ;;
+		--endpoint-port) EPORT=$2; shift 2 ;;
+		--allowed-ip)    AIPS="$AIPS$2
+"; shift 2 ;;
+		--keepalive)     KEEP=$2; shift 2 ;;
+		--awg)           AWGS="$AWGS$2
+"; shift 2 ;;
+		*) echo "unknown argument: $1" >&2; exit 2 ;;
+	esac
+done
+
+[ -n "$NAME" ] || { echo "missing --name" >&2; exit 2; }
+[ -n "$KEY" ]  || { echo "missing --private-key" >&2; exit 2; }
+[ -n "$PEER" ] || { echo "missing --peer-key" >&2; exit 2; }
+[ -n "$EHOST" ] || { echo "missing --endpoint-host" >&2; exit 2; }
+
+PEERSEC="${NAME}peer"
+
+# Replace, never merge: the UI only calls this for a name it just picked, but a
+# leftover section with the same name must not keep an old key around.
+uci -q delete "network.$NAME" || true
+for s in $(uci -q show network | sed -n "s/^network\.\([^.=]*\)=amneziawg_${NAME}\$/\1/p"); do
+	uci -q delete "network.$s"
+done
+
+uci set "network.$NAME=interface"
+uci set "network.$NAME.proto=amneziawg"
+uci set "network.$NAME.private_key=$KEY"
+if [ -n "$MTU" ]; then
+	uci set "network.$NAME.mtu=$MTU"
+fi
+
+printf '%s' "$ADDRS" | while IFS= read -r a; do
+	[ -n "$a" ] || continue
+	uci add_list "network.$NAME.addresses=$a"
+done
+
+# Obfuscation parameters: option=value pairs already in UCI spelling (awg_jc=4).
+printf '%s' "$AWGS" | while IFS= read -r kv; do
+	[ -n "$kv" ] || continue
+	uci set "network.$NAME.${kv%%=*}=${kv#*=}"
+done
+
+uci set "network.$PEERSEC=amneziawg_$NAME"
+uci set "network.$PEERSEC.public_key=$PEER"
+if [ -n "$PSK" ]; then
+	uci set "network.$PEERSEC.preshared_key=$PSK"
+fi
+printf '%s' "$AIPS" | while IFS= read -r a; do
+	[ -n "$a" ] || continue
+	uci add_list "network.$PEERSEC.allowed_ips=$a"
+done
+[ -n "$(uci -q get network.$PEERSEC.allowed_ips)" ] || \
+	uci add_list "network.$PEERSEC.allowed_ips=0.0.0.0/0"
+uci set "network.$PEERSEC.endpoint_host=$EHOST"
+uci set "network.$PEERSEC.endpoint_port=${EPORT:-51820}"
+if [ -n "$KEEP" ]; then
+	uci set "network.$PEERSEC.persistent_keepalive=$KEEP"
+fi
+# Split routing and failover are decided in one place; the tunnel must not take
+# the default route on its own.
+uci set "network.$PEERSEC.route_allowed_ips=0"
+
+uci commit network
+
+# netifd only reads the new sections on reload; without this the interface exists
+# in UCI but not in the network layer, and $NAME has no device yet.
+ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
+sleep 1
+ifup "$NAME" >/dev/null 2>&1 || true
+echo "ok $NAME"

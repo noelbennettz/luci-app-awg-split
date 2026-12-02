@@ -1,0 +1,14 @@
+#!/bin/sh /etc/rc.common
+# Procd keeps the failover loop alive. It does nothing until at least one tunnel
+# exists (awgsplit.rules.via empty), so starting it at boot before the network is
+# up is harmless.
+USE_PROCD=1
+START=95
+STOP=10
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/libexec/awg-split/failover.sh
+	procd_set_param respawn 3600 5 0
+	procd_close_instance
+}

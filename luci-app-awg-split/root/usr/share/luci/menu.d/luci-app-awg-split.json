@@ -1,0 +1,13 @@
+{
+	"admin/network/awg-split": {
+		"title": "AmneziaWG",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "awg-split/overview"
+		},
+		"depends": {
+			"acl": [ "luci-app-awg-split" ]
+		}
+	}
+}

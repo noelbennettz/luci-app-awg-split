@@ -1,0 +1,849 @@
+'use strict';
+'require view';
+'require uci';
+'require fs';
+'require ui';
+'require poll';
+'require rpc';
+'require awg-split.import as awgimport';
+'require awg-split.dests as dests';
+
+/*
+ * The one page this firmware ships for AmneziaWG.
+ *
+ * Design rules that shape the code below (see the design note, section 4.9):
+ *   - pasting a link and pressing Add must bring the tunnel up; no second page
+ *   - no internal vocabulary on screen: no proto, handshake, CIDR, nftset
+ *   - every error names the line and says what to do next
+ *   - the advanced parameters stay one fold away, never in the way
+ */
+
+var callDump = rpc.declare({ object: 'network.interface', method: 'dump' });
+
+/* Inline because this is one page and a stylesheet package would be a second
+ * thing to install. Bootstrap theme is the baseline; the media query keeps the
+ * three buttons on one row at 360px. */
+var STYLE = [
+	'.awg-row{padding:10px 12px;border:1px solid rgba(0,0,0,.12);border-radius:4px;margin-bottom:8px}',
+	'.awg-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+	'.awg-dot{font-size:13px;line-height:1}',
+	'.awg-dot-up{color:#2e7d32}.awg-dot-wait{color:#ef6c00}.awg-dot-down{color:#c62828}',
+	'.awg-state{flex:1;min-width:12em}',
+	'.awg-traffic{color:#666;font-variant-numeric:tabular-nums;font-size:.9em}',
+	'.awg-row-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
+	'.awg-paste{width:100%;box-sizing:border-box;font-family:monospace;font-size:.9em}',
+	'.awg-paste-actions{margin-top:6px}',
+	'.awg-modes{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}',
+	'.awg-mode{display:flex;align-items:center;gap:6px;cursor:pointer}',
+	'.awg-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}',
+	'.awg-summary-text{color:#555}',
+	'.awg-setcount{color:#666;font-size:.9em;margin-top:6px}',
+	'.awg-route-note{color:#666;font-size:.9em;margin-top:4px}',
+	'.awg-via-label{color:#666;font-size:.9em;margin-top:10px}',
+	'.awg-via{margin:4px 0}',
+	'.awg-via-row{display:flex;align-items:center;gap:8px;margin:2px 0}',
+	'.awg-via-index{color:#999;min-width:1.6em}',
+	'.awg-via-btn{padding:2px 8px;line-height:1}',
+	'.awg-failopen{margin-top:10px;color:#444}',
+	'.awg-error{color:#c62828;margin-top:4px}',
+	'.awg-warning{color:#ef6c00;margin-top:4px}',
+	'.awg-ok{color:#2e7d32;margin-top:4px}',
+	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid rgba(0,0,0,.08)}',
+	'.awg-detail-row{display:flex;gap:8px;margin:2px 0;flex-wrap:wrap}',
+	'.awg-detail-label{color:#666;min-width:8em}',
+	'.awg-diag-heading{font-weight:bold;font-size:1.1em;margin:0 0 6px}',
+	'.awg-diag-raw{white-space:pre-wrap;font-size:.85em;max-height:40vh;overflow:auto}',
+	'@media(max-width:480px){.awg-row-actions .cbi-button{flex:1 1 45%}}'
+].join('');
+
+
+function awgIfaces() {
+	return uci.sections('network', 'interface').filter(function (s) {
+		return s.proto === 'amneziawg';
+	});
+}
+
+function peerSectionOf(name) {
+	var s = uci.sections('network', 'amneziawg_' + name);
+	return s.length ? s[0] : null;
+}
+
+function dumpOf(dump, name) {
+	var list = (dump && dump.interface) || [];
+	for (var i = 0; i < list.length; i++)
+		if (list[i].interface === name)
+			return list[i];
+	return null;
+}
+
+function humanAge(seconds) {
+	if (!isFinite(seconds) || seconds <= 0)
+		return null;
+	if (seconds < 90)
+		return _('%d seconds ago').format(seconds);
+	if (seconds < 5400)
+		return _('%d minutes ago').format(Math.round(seconds / 60));
+	if (seconds < 172800)
+		return _('%d hours ago').format(Math.round(seconds / 3600));
+	return _('%d days ago').format(Math.round(seconds / 86400));
+}
+
+function humanBytes(n) {
+	n = parseInt(n, 10) || 0;
+	if (n < 1024) return n + ' B';
+	if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+	if (n < 1073741824) return (n / 1048576).toFixed(1) + ' MB';
+	return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function maskKey(k) {
+	/* Never render part of a key: a screenshot of this page is exactly the kind
+	 * of thing that ends up in a bug report. */
+	return k ? '••••••••' : '';
+}
+
+function nextName() {
+	var used = {};
+	awgIfaces().forEach(function (s) { used[s['.name']] = true; });
+	for (var i = 0; i < 100; i++)
+		if (!used['awg' + i])
+			return 'awg' + i;
+	return 'awg0';
+}
+
+function tunnelFacts(name) {
+	return Promise.all([
+		fs.exec('/usr/bin/awg', [ 'show', name, 'latest-handshakes' ]).catch(function () { return { stdout: '' }; }),
+		fs.exec('/usr/bin/awg', [ 'show', name, 'transfer' ]).catch(function () { return { stdout: '' }; })
+	]).then(function (res) {
+		var hs = 0, rx = 0, tx = 0;
+		var cols = (res[0].stdout || '').trim().split(/\s+/);
+		if (cols.length >= 2)
+			hs = parseInt(cols[1], 10) || 0;
+		var t = (res[1].stdout || '').trim().split(/\s+/);
+		if (t.length >= 3) {
+			rx = parseInt(t[1], 10) || 0;
+			tx = parseInt(t[2], 10) || 0;
+		}
+		return { handshake: hs, rx: rx, tx: tx };
+	});
+}
+
+return view.extend({
+	// No page-level Save/Apply: every action on this page takes effect at once,
+	// so a footer asking the user to "apply" would be a lie and one more button
+	// to understand. LuCI renders that footer whenever any of these is a
+	// function, and the base view defines them, so they are nulled out here.
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null,
+
+	load: function () {
+		return Promise.all([
+			uci.load('network'),
+			/* Not present until the first apply; a missing config is not an error. */
+			uci.load('awgsplit').catch(function () {}),
+			/* pbr holds the live egress; the watchdog rewrites it behind our back. */
+			uci.load('pbr').catch(function () {}),
+			callDump().catch(function () { return { interface: [] }; })
+		]);
+	},
+
+	render: function (data) {
+		var self = this;
+		this.dump = data[1] || { interface: [] };
+		this.facts = {};
+		this.openDetails = {};
+		var list = E('div', { 'id': 'awg-tunnels' }, []);
+		var empty = E('div', { 'class': 'cbi-section', 'id': 'awg-empty' }, [
+			E('h3', {}, [ _('No connection yet') ]),
+			E('p', {}, [ _('Paste your vpn:// link below and press Add. Copy it from AmneziaVPN with "Share" - no other setting is needed.') ])
+		]);
+		var paste = this.renderPaste();
+		var split = this.renderSplit();
+
+		var root = E('div', { 'class': 'cbi-map' }, [
+			E('style', {}, [ STYLE ]),
+			E('h2', {}, [ _('AmneziaWG') ]),
+			E('div', { 'class': 'cbi-map-descr' }, [
+				_('One page for the connection, what goes through it, and what happens when it drops.')
+			]),
+			list,
+			empty,
+			paste,
+			split
+		]);
+
+		this.tunnels = list;
+		this.emptyBox = empty;
+		this.refresh();
+
+		poll.add(function () { return self.refresh(); }, 5);
+
+		return root;
+	},
+
+	/* Rebuild the tunnel rows from UCI + live status. Called on load and every
+	 * 5 seconds; the rows are cheap and rebuilding avoids stale state. */
+	refresh: function () {
+		var self = this;
+		return callDump().catch(function () { return { interface: [] }; })
+			.then(function (dump) {
+				self.dump = dump;
+				var ifaces = awgIfaces();
+				self.emptyBox.style.display = ifaces.length ? 'none' : '';
+
+				return Promise.all(ifaces.map(function (s) {
+					return tunnelFacts(s['.name']).then(function (f) {
+						self.facts[s['.name']] = f;
+					});
+				}));
+			})
+			.then(function () {
+				var ifaces = awgIfaces();
+				while (self.tunnels.firstChild)
+					self.tunnels.removeChild(self.tunnels.firstChild);
+				ifaces.forEach(function (s) {
+					self.tunnels.appendChild(self.renderTunnel(s));
+				});
+				// The rows are rebuilt every 5 seconds, so an open Details panel
+				// would silently collapse on its own. Remember which ones the user
+				// opened and re-open them on the new nodes.
+				ifaces.forEach(function (s) {
+					if (self.openDetails[s['.name']])
+						self.showDetails(s['.name'], true);
+				});
+
+				/* The resolved-address count only changes when a client asks
+				 * dnsmasq for a domain, which happens outside this page - so it is
+				 * polled too, just not as often as the tunnel state. The egress
+				 * can change at any moment because the watchdog writes it, so the
+				 * pbr cache is dropped with it. */
+				self.tick = (self.tick || 0) + 1;
+				if (self.tick % 3 === 0) {
+					self.refreshStatus();
+					uci.unload('pbr');
+					uci.load('pbr').catch(function () {}).then(function () {
+						self.updateSplitNote();
+					});
+				}
+				else {
+					self.updateSplitNote();
+				}
+			});
+	},
+
+	renderTunnel: function (s) {
+		var self = this;
+		var name = s['.name'];
+		var st = dumpOf(this.dump, name);
+		var f = this.facts[name] || { handshake: 0, rx: 0, tx: 0 };
+		var up = !!(st && st.up);
+		var now = Math.floor(Date.now() / 1000);
+		var age = f.handshake > 0 ? now - f.handshake : -1;
+
+		var state, dotClass;
+		if (!up) {
+			dotClass = 'awg-dot-down';
+			state = _('Not connected');
+		}
+		else if (age < 0) {
+			dotClass = 'awg-dot-wait';
+			state = _('Connecting…');
+		}
+		else {
+			dotClass = 'awg-dot-up';
+			state = _('Connected') + (age >= 0 ? ' · ' + _('last success %s').format(humanAge(age)) : '');
+		}
+
+		var btnConnect = E('button', {
+			'class': 'cbi-button cbi-button-' + (up ? 'reset' : 'apply')
+		}, [ up ? _('Disconnect') : _('Connect') ]);
+		btnConnect.addEventListener('click', function () { self.toggle(name, up); });
+
+		var btnDetails = E('button', {
+			'class': 'cbi-button cbi-button-neutral'
+		}, [ _('Details') ]);
+		btnDetails.addEventListener('click', function () { self.showDetails(name); });
+
+		var btnDiag = E('button', {
+			'class': 'cbi-button cbi-button-neutral'
+		}, [ _('Diagnose') ]);
+		btnDiag.addEventListener('click', function () { self.diagnose(name); });
+
+		var btnRemove = E('button', {
+			'class': 'cbi-button cbi-button-remove'
+		}, [ _('Remove') ]);
+		btnRemove.addEventListener('click', function () { self.remove(name); });
+
+		return E('div', { 'class': 'cbi-section awg-row' }, [
+			E('div', { 'class': 'awg-row-head' }, [
+				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
+				E('strong', {}, [ name ]),
+				E('span', { 'class': 'awg-state' }, [ state ]),
+				E('span', { 'class': 'awg-traffic' }, [
+					f.rx || f.tx ? '↓ ' + humanBytes(f.rx) + '  ↑ ' + humanBytes(f.tx) : ''
+				])
+			]),
+			E('div', { 'class': 'awg-row-actions' }, [
+				btnConnect, btnDetails, btnDiag, btnRemove
+			]),
+			E('div', { 'class': 'awg-details', 'id': 'awg-details-' + name,
+				'style': 'display:none' })
+		]);
+	},
+
+	renderPaste: function () {
+		var self = this;
+		this.pasteBox = E('textarea', {
+			'class': 'awg-paste',
+			'rows': 4,
+			'spellcheck': 'false',
+			'placeholder': _('vpn://…  or  [Interface]\nPrivateKey = …\n[Peer]\nPublicKey = …\nEndpoint = host:port')
+		});
+		this.feedback = E('div', { 'class': 'awg-feedback' });
+		this.addButton = E('button', {
+			'class': 'cbi-button cbi-button-action'
+		}, [ _('Add') ]);
+		// Explicit listener: the 'click' property of E() is not bound on this
+		// LuCI version (it silently does nothing), and the Add button is the one
+		// thing on this page that must never be a no-op.
+		this.addButton.addEventListener('click', function () { self.addTunnel(); });
+
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ _('Add a connection') ]),
+			this.pasteBox,
+			E('div', { 'class': 'awg-paste-actions' }, [ this.addButton ]),
+			this.feedback
+		]);
+	},
+
+	showFeedback: function (parsed, okText) {
+		var self = this;
+		while (this.feedback.firstChild)
+			this.feedback.removeChild(this.feedback.firstChild);
+
+		(parsed.errors || []).forEach(function (e) {
+			var where = e.line ? _('Line %d: ').format(e.line) : '';
+			self.feedback.appendChild(E('div', { 'class': 'awg-error' }, [ where + e.message ]));
+		});
+		(parsed.warnings || []).forEach(function (w) {
+			var where = w.line ? _('Line %d: ').format(w.line) : '';
+			self.feedback.appendChild(E('div', { 'class': 'awg-warning' }, [ where + w.message ]));
+		});
+		if (okText)
+			self.feedback.appendChild(E('div', { 'class': 'awg-ok' }, [ okText ]));
+	},
+
+	addTunnel: function () {
+		var self = this;
+		var parsed = awgimport.parseAny(this.pasteBox.value);
+
+		if (parsed.errors && parsed.errors.length) {
+			this.showFeedback(parsed);
+			this.pasteBox.focus();
+			return Promise.resolve();
+		}
+
+		var name = nextName();
+
+		// The commit happens in a shell script on the router. rpcd's uci apply
+		// answers "No data received" on this image (the frontend changes never
+		// reach /tmp/.uci), and the script is also the only place that knows the
+		// wg-quick -> UCI name mapping.
+		var args = [ '--name', name, '--private-key', parsed.private_key ];
+
+		if (parsed.mtu)
+			args.push('--mtu', parsed.mtu);
+		parsed.addresses.forEach(function (a) { args.push('--address', a); });
+
+		args.push('--peer-key', parsed.peer.public_key);
+		if (parsed.peer.preshared_key)
+			args.push('--psk', parsed.peer.preshared_key);
+		args.push('--endpoint-host', parsed.peer.endpoint_host);
+		args.push('--endpoint-port', parsed.peer.endpoint_port || '51820');
+		parsed.peer.allowed_ips.forEach(function (a) { args.push('--allowed-ip', a); });
+		if (parsed.peer.persistent_keepalive)
+			args.push('--keepalive', parsed.peer.persistent_keepalive);
+
+		var awgMap = {
+			jc: 'awg_jc', jmin: 'awg_jmin', jmax: 'awg_jmax',
+			s1: 'awg_s1', s2: 'awg_s2', s3: 'awg_s3', s4: 'awg_s4',
+			h1: 'awg_h1', h2: 'awg_h2', h3: 'awg_h3', h4: 'awg_h4',
+			i1: 'awg_i1', i2: 'awg_i2', i3: 'awg_i3', i4: 'awg_i4', i5: 'awg_i5',
+			headerprotectionkey: 'awg_header_protection_key',
+			contentpaddingaddition: 'awg_content_padding_addition',
+			rekeyaftertime: 'awg_rekey_after_time',
+			rekeytimeout: 'awg_rekey_timeout',
+			rejectaftertime: 'awg_reject_after_time',
+			keepalivetimeout: 'awg_keepalive_timeout',
+			maxhandshakeattempts: 'awg_max_handshake_attempts',
+			randomtrailers: 'awg_random_trailers',
+			disablecookies: 'awg_disable_cookies'
+		};
+		Object.keys(awgMap).forEach(function (k) {
+			if (parsed.awg[k] !== undefined && parsed.awg[k] !== '')
+				args.push('--awg', awgMap[k] + '=' + String(parsed.awg[k]));
+		});
+
+		this.addButton.disabled = true;
+
+		return fs.exec('/usr/libexec/awg-split/add.sh', args)
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				self.pasteBox.value = '';
+				self.showFeedback({ warnings: parsed.warnings || [] },
+					_('%s was added and is connecting.').format(name));
+				return self.reload();
+			})
+			.catch(function (err) {
+				self.showFeedback({ errors: [{ message:
+					_('The router rejected the change: %s').format(err && err.message || err) }] });
+			})
+			.then(function () { self.addButton.disabled = false; });
+	},
+
+	renderSplit: function () {
+		var self = this;
+		var mode = uci.get('awgsplit', 'main', 'mode') || 'split';
+
+		this.destBox = E('textarea', {
+			'class': 'awg-paste',
+			'rows': 5,
+			'spellcheck': 'false',
+			'placeholder': _('1.1.1.1\n8.8.8.0/24\n2606:4700::/32\n\nOne per line, or separated by spaces and commas. # starts a comment. Addresses and networks only - names are not resolved by the router.')
+		});
+		this.destBox.value = this.destTextFromUci();
+
+		this.destSummary = E('span', { 'class': 'awg-summary-text' });
+		this.destFeedback = E('div', { 'class': 'awg-feedback' });
+		this.setCount = E('div', { 'class': 'awg-setcount' });
+		this.splitNote = E('div', { 'class': 'awg-route-note' });
+
+		this.modeGlobal = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'global' });
+		this.modeSplit = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'split' });
+		if (mode === 'global')
+			this.modeGlobal.checked = true;
+		else
+			this.modeSplit.checked = true;
+
+		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply') ]);
+		this.applyBtn.addEventListener('click', function () { self.applySplit(); });
+
+		this.viaOrder = this.viaFromUci();
+		this.viaBox = E('div', { 'class': 'awg-via' });
+		this.renderVia();
+
+		this.failOpen = E('input', { 'type': 'checkbox' });
+		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
+
+		var onInput = function () { self.previewDest(); };
+		this.destBox.addEventListener('input', onInput);
+		this.destBox.addEventListener('change', onInput);
+
+		this.previewDest();
+		this.refreshStatus();
+		this.updateSplitNote();
+
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ _('Split routing') ]),
+			E('div', { 'class': 'awg-modes' }, [
+				E('label', { 'class': 'awg-mode' }, [ this.modeGlobal, ' ',
+					_('All traffic through the VPN') ]),
+				E('label', { 'class': 'awg-mode' }, [ this.modeSplit, ' ',
+					_('Only the destinations below') ])
+			]),
+			this.destBox,
+			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn ]),
+			this.destFeedback,
+			this.setCount,
+			E('div', { 'class': 'awg-via-label' }, [ _('Egress order') ]),
+			this.viaBox,
+			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
+				_('If every connection fails, let traffic use the normal internet connection (not recommended)') ]),
+			this.splitNote
+		]);
+	},
+
+	viaFromUci: function () {
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		var saved = uci.get('awgsplit', 'rules', 'via');
+		var order = saved ? String(saved).split(/\s+/).filter(function (n) {
+			return n.length > 0;
+		}) : [];
+		order = order.filter(function (n) { return names.indexOf(n) >= 0; });
+		names.forEach(function (n) {
+			if (order.indexOf(n) < 0)
+				order.push(n);
+		});
+		return order;
+	},
+
+	renderVia: function () {
+		var self = this;
+		while (this.viaBox.firstChild)
+			this.viaBox.removeChild(this.viaBox.firstChild);
+
+		if (this.viaOrder.length === 0) {
+			this.viaBox.appendChild(E('div', { 'class': 'awg-route-note' }, [
+				_('Add a connection to choose an egress.')
+			]));
+			return;
+		}
+
+		this.viaOrder.forEach(function (name, idx) {
+			var up = E('button', { 'class': 'cbi-button cbi-button-neutral awg-via-btn' }, [ '▲' ]);
+			var down = E('button', { 'class': 'cbi-button cbi-button-neutral awg-via-btn' }, [ '▼' ]);
+			up.disabled = idx === 0;
+			down.disabled = idx === self.viaOrder.length - 1;
+			up.addEventListener('click', function () { self.moveVia(idx, -1); });
+			down.addEventListener('click', function () { self.moveVia(idx, 1); });
+
+			self.viaBox.appendChild(E('div', { 'class': 'awg-via-row' }, [
+				E('span', { 'class': 'awg-via-index' }, [ String(idx + 1) + '.' ]),
+				E('strong', {}, [ name ]),
+				up, down
+			]));
+		});
+	},
+
+	moveVia: function (idx, delta) {
+		var j = idx + delta;
+		if (j < 0 || j >= this.viaOrder.length)
+			return;
+		var t = this.viaOrder[idx];
+		this.viaOrder[idx] = this.viaOrder[j];
+		this.viaOrder[j] = t;
+		this.renderVia();
+	},
+
+	/* Which tunnel the policy actually uses right now, and how many are waiting
+	 * behind it. With more than one connection this is the difference between
+	 * "it works" and "I added a second one for nothing". */
+	updateSplitNote: function () {
+		if (!this.splitNote)
+			return;
+		var ifaces = awgIfaces();
+		if (ifaces.length === 0) {
+			this.splitNote.textContent = '';
+			return;
+		}
+
+		var active = uci.get('pbr', 'awgsplit_main', 'interface');
+		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
+
+		if (!active || String(enabled) !== '1') {
+			this.splitNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
+				? _('No tunnel is up; traffic is going out the normal internet connection.')
+				: _('No tunnel is up; the listed destinations are blocked.');
+			return;
+		}
+
+		if (ifaces.length === 1)
+			this.splitNote.textContent = _('Traffic leaves through %s.').format(active);
+		else
+			this.splitNote.textContent = _('Traffic leaves through %s; %d more in reserve.')
+				.format(active, ifaces.length - 1);
+	},
+
+	destTextFromUci: function () {
+		var out = [];
+		[ 'dest', 'dest6', 'domain' ].forEach(function (opt) {
+			var v = uci.get('awgsplit', 'rules', opt);
+			if (!v)
+				return;
+			if (Array.isArray(v))
+				out = out.concat(v);
+			else
+				out.push(v);
+		});
+		return out.join('\n');
+	},
+
+	previewDest: function () {
+		var self = this;
+		var parsed = dests.parseList(this.destBox.value);
+		this.pending = parsed;
+
+		this.destSummary.textContent = dests.summary(parsed) || _('no destinations yet');
+
+		while (this.destFeedback.firstChild)
+			this.destFeedback.removeChild(this.destFeedback.firstChild);
+
+		parsed.errors.slice(0, 5).forEach(function (e) {
+			self.destFeedback.appendChild(E('div', { 'class': 'awg-error' }, [
+				_('Line %d: %s').format(e.line, e.message)
+			]));
+		});
+		if (parsed.warnings.length) {
+			self.destFeedback.appendChild(E('div', { 'class': 'awg-warning' }, [
+				parsed.warnings.length === 1 ? parsed.warnings[0].message
+					: _('%d entries look like private addresses; they usually do not need the tunnel.')
+						.format(parsed.warnings.length)
+			]));
+		}
+	},
+
+	applySplit: function () {
+		var self = this;
+		var ifaces = awgIfaces();
+
+		if (ifaces.length === 0) {
+			ui.addNotification(null, E('p', {}, [
+				_('Add a connection first: split routing needs a tunnel to send traffic to.')
+			]), 'warning');
+			return Promise.resolve();
+		}
+
+		var parsed = this.pending || dests.parseList(this.destBox.value);
+		var mode = this.modeGlobal.checked ? 'global' : 'split';
+
+		/* Unreadable lines are shown next to the box and left out; the rest is
+		 * still applied. That is the point of "a paste never fails as a whole". */
+		var args = [
+			'--iface', ifaces[0]['.name'],
+			'--mode', mode,
+			'--v4', parsed.v4.join('\n'),
+			'--v6', parsed.v6.join('\n'),
+			'--via', this.viaOrder.join(' '),
+			'--fail-open', this.failOpen.checked ? '1' : '0'
+		];
+
+		this.applyBtn.disabled = true;
+		return fs.exec('/usr/libexec/awg-split/apply.sh', args)
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				uci.unload('awgsplit');
+				return uci.load('awgsplit').catch(function () {});
+			})
+			.then(function () { return self.refreshStatus(); })
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not apply: %s').format(err && err.message || err)
+				]), 'danger');
+			})
+			.then(function () { self.applyBtn.disabled = false; });
+	},
+
+	refreshStatus: function () {
+		var self = this;
+		return fs.exec('/usr/libexec/awg-split/status.sh', []).then(function (res) {
+			var s = null;
+			try { s = JSON.parse((res.stdout || '').trim()); } catch (e) { s = null; }
+			if (!s) {
+				self.setCount.textContent = '';
+				return;
+			}
+			if (!s.running) {
+				self.setCount.textContent = _('The routing engine is not running.');
+				return;
+			}
+			self.setCount.textContent = s.rules > 0
+				? _('%d rules active').format(s.rules)
+				: '';
+		}).catch(function () {});
+	},
+
+
+	reload: function () {
+		var self = this;
+		// uci.load() serves from a cache after the first call, so a new section
+		// written by the helper script is invisible until the cache is dropped.
+		uci.unload('network');
+		return uci.load('network')
+			.then(function () { return self.refresh(); });
+	},
+
+
+
+	toggle: function (name, wasUp) {
+		var self = this;
+		return fs.exec(wasUp ? '/sbin/ifdown' : '/sbin/ifup', [ name ])
+			.then(function () { return self.reload(); });
+	},
+
+	diagnose: function (name) {
+		var self = this;
+		return fs.exec('/usr/libexec/awg-split/diag.sh', [ name ]).then(function (res) {
+			var facts = {};
+			(res.stdout || '').split('\n').forEach(function (line) {
+				var i = line.indexOf('=');
+				if (i > 0)
+					facts[line.substring(0, i)] = line.substring(i + 1);
+			});
+
+			var verdict = self.explain(facts);
+			var body = E('div', {}, [
+				E('p', { 'class': 'awg-diag-heading' }, [ verdict.heading ]),
+				E('p', {}, [ verdict.advice ]),
+				E('details', {}, [
+					E('summary', {}, [ _('What the router reports') ]),
+					E('pre', { 'class': 'awg-diag-raw' }, [ self.diagRaw(facts) ])
+				])
+			]);
+
+			ui.showModal(_('Diagnosis: %s').format(name), [
+				body,
+				E('div', { 'class': 'right' }, [
+					E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, [ _('Close') ])
+				])
+			]);
+		}).catch(function (err) {
+			ui.addNotification(null, E('p', {}, [
+				_('Could not run the diagnosis: %s').format(err && err.message || err)
+			]), 'danger');
+		});
+	},
+
+	/* Turn the facts into the one sentence a user can act on. Every branch names
+	 * a cause and the next step; none of them says "check the logs". */
+	explain: function (f) {
+		var age = parseInt(f.age, 10);
+		var rx = parseInt(f.rx, 10) || 0;
+		var tx = parseInt(f.tx, 10) || 0;
+		var ep = (f.endpoint_host || '?') + ':' + (f.endpoint_port || '?');
+		var lastLog = (f.log || '').split('|').filter(function (x) {
+			return x.trim().length > 0;
+		}).slice(-1)[0] || '';
+
+		switch (f.code) {
+		case 'ok':
+			return {
+				heading: _('This connection is working.'),
+				advice: _('Last successful exchange %s. Sent %s, received %s.')
+					.format(humanAge(age), humanBytes(tx), humanBytes(rx))
+			};
+		case 'no-reply':
+			return {
+				heading: _('Sending, but the server does not answer.'),
+				advice: _('The router sent %s to %s and got nothing back. The usual causes are a wrong server key or different obfuscation settings on the two sides. If the server changed recently, paste the link again; if nothing changed, the server may be down.')
+					.format(humanBytes(tx), ep)
+			};
+		case 'no-send':
+			return {
+				heading: _('Nothing is being sent.'),
+				advice: _('%s resolved, but no packet left the router. Check that the server is reachable and that UDP port %s is not blocked by your provider.')
+					.format(ep, f.endpoint_port || '?')
+			};
+		case 'no-endpoint':
+			return {
+				heading: _('The server name does not resolve.'),
+				advice: _('%s could not be looked up. If the name is right, this router has no working DNS at the moment - check the internet connection.')
+					.format(f.endpoint_host || '?')
+			};
+		case 'iface-down':
+			return {
+				heading: _('The connection is not up.'),
+				advice: _('The interface exists but never came up. Press Connect once; if it stays like this the settings were probably rejected. The router reports: %s')
+					.format(lastLog || _('nothing specific'))
+			};
+		case 'bad-config':
+			return {
+				heading: _('The router rejected the settings.'),
+				advice: _('The router reports: %s')
+					.format(lastLog || _('no detail'))
+			};
+		case 'no-iface':
+			return {
+				heading: _('That connection no longer exists.'),
+				advice: _('Reload the page; it was removed somewhere else.')
+			};
+		default:
+			return {
+				heading: _('No clear cause yet.'),
+				advice: _('The connection is up but has not completed an exchange. Wait a minute and run this again; if it does not change, the details below are what to send when asking for help.')
+			};
+		}
+	},
+
+	diagRaw: function (f) {
+		var lines = [];
+		[ 'iface', 'up', 'age', 'rx', 'tx', 'endpoint_host', 'endpoint_port', 'resolved' ]
+			.forEach(function (k) {
+				if (f[k] !== undefined && f[k] !== '')
+					lines.push(k + ': ' + f[k]);
+			});
+		var log = (f.log || '').split('|').filter(function (x) { return x.trim().length > 0; });
+		if (log.length) {
+			lines.push('');
+			lines.push(_('Recent log:'));
+			log.forEach(function (l) { lines.push(l); });
+		}
+		return lines.join('\n');
+	},
+
+
+	showDetails: function (name, forceOpen) {
+		var box = document.getElementById('awg-details-' + name);
+		if (!box)
+			return;
+
+		var open = (forceOpen === true) ? true : box.style.display === 'none';
+		if (!open) {
+			box.style.display = 'none';
+			this.openDetails[name] = false;
+			return;
+		}
+
+		var iface = uci.sections('network', 'interface').filter(function (s) {
+			return s['.name'] === name;
+		})[0] || {};
+		var peer = peerSectionOf(name) || {};
+
+		var rows = [
+			[ _('Server'), (peer.endpoint_host || '?') + ':' + (peer.endpoint_port || '') ],
+			[ _('Address'), (iface.addresses || []).join(', ') || '—' ],
+			[ _('Private key'), maskKey(iface.private_key) ],
+			[ _('Server key'), maskKey(peer.public_key) ],
+			[ _('MTU'), iface.mtu || _('automatic') ],
+			[ _('Obfuscation'), [
+				iface.awg_jc ? 'Jc ' + iface.awg_jc : '',
+				iface.awg_s1 ? 'S1 ' + iface.awg_s1 : '',
+				iface.awg_h1 ? 'H1 ' + iface.awg_h1 : '',
+				iface.awg_random_trailers === '1' ? _('random trailers') : '',
+				iface.awg_disable_cookies === '1' ? _('cookies off') : ''
+			].filter(function (x) { return x; }).join(' · ') || '—' ]
+		];
+
+		while (box.firstChild)
+			box.removeChild(box.firstChild);
+		rows.forEach(function (r) {
+			box.appendChild(E('div', { 'class': 'awg-detail-row' }, [
+				E('span', { 'class': 'awg-detail-label' }, [ r[0] ]),
+				E('code', {}, [ String(r[1]) ])
+			]));
+		});
+		box.appendChild(E('a', {
+			'href': L.url('admin/network/network', name),
+			'style': 'display:inline-block;margin-top:6px'
+		}, [ _('Edit every parameter') ]));
+		box.style.display = '';
+		this.openDetails[name] = true;
+	},
+
+	remove: function (name) {
+		var self = this;
+		var text = _('Remove %s? The interface, its keys and its peer are deleted, and the tunnel stops.')
+			.format(name);
+
+		if (!confirm(text))
+			return Promise.resolve();
+
+		return fs.exec('/usr/libexec/awg-split/remove.sh', [ name ])
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reload();
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not remove %s: %s').format(name, err && err.message || err)
+				]), 'danger');
+			});
+	}
+});

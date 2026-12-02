@@ -1,0 +1,21 @@
+#!/bin/sh
+# Is the routing engine actually running, and how many rules does it have?
+#
+# Address-only routing means there is no nft set to count: pbr turns the list
+# into inline rules, so "is pbr up" plus "how many entries are configured" is the
+# honest status.
+#
+# Output: {"running":0|1,"rules":N}
+set -u
+
+running=0
+/etc/init.d/pbr status >/dev/null 2>&1 && running=1
+
+rules=0
+v4=$(uci -q get awgsplit.rules.dest 2>/dev/null || true)
+v6=$(uci -q get awgsplit.rules.dest6 2>/dev/null || true)
+for v in $v4 $v6; do
+	rules=$((rules + 1))
+done
+
+printf '{"running":%d,"rules":%d}\n' "$running" "$rules"
