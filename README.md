@@ -106,6 +106,15 @@ would depend on which resolver a client uses and when the name was last looked
 up, so the page would be right only sometimes and wrong without saying so.
 Resolve the name and paste the address instead.
 
+## Repository layout
+
+| File | What it is |
+| --- | --- |
+| `luci-app-awg-split/` | the package itself: `Makefile`, `htdocs/` (the page and its two parsers), `root/` (shell helpers, procd init, ACL, default config), `po/` |
+| `scripts/check-upstream.sh` | the contract test: every upstream interface this app relies on, checked weekly |
+| `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML, the contract test |
+| `screenshots/` | the page in four themes |
+
 ## Known limits
 
 - **Handshake only.** The watchdog calls a tunnel alive when its handshake is
