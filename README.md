@@ -1,9 +1,10 @@
 # luci-app-awg-split
 
 One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf`, press
-Add, and the tunnel is created and brought up. Split routing (IPv4/IPv6 by
-address) and egress failover live on the same page, with a diagnosis button for
-when it does not connect.
+Add, and the tunnel is created and brought up. The first connection starts in
+all-traffic mode, so the VPN works without a second step; later connections join
+the egress order. Split routing (IPv4/IPv6 by address) and failover live on the
+same page, with a diagnosis button for when it does not connect.
 
 This repository is an OpenWrt **feed**: the package sits in `luci-app-awg-split/`,
 so a firmware build adds it with one `src-git` line instead of vendoring the
@@ -58,11 +59,12 @@ build must stay on an older UI.
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
+| `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: first tunnel with a fresh handshake wins |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
-| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many rules |
+| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, and whether pbr installed it |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
 | `po/ar/`, `po/es/`, `po/fr/`, `po/ru/`, `po/zh_Hans/`, `po/zh_Hant/` | the six catalogues; English is the source language, so it has none |
 | `po/templates/` | the `.pot` the translations were made from (regenerate with `xgettext`) |
@@ -85,7 +87,7 @@ takes the interface down now, and the row says "not started at boot" from then o
 `boot.sh --name awg0 --off` does the same from a script. Split routing itself is
 UCI, so it survives a reboot either way.
 
-![The switch in the details fold](screenshots/boot-switch.png)
+![The switch in the Settings fold](screenshots/boot-switch.png)
 
 ## Settings
 
@@ -94,7 +96,7 @@ script can drive them too.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `awgsplit.main.mode` | `split` | `split` routes only the list; `global` routes everything except the LAN |
+| `awgsplit.main.mode` | `split` | `split` routes only the list; `global` routes everything except the LAN. **Add** on an empty page writes `global` for the first connection |
 | `awgsplit.main.fail_open` | `0` | when every tunnel is down: `0` drops the listed destinations, `1` lets them use the WAN |
 | `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
 | `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
@@ -110,7 +112,14 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 
 - No internal vocabulary on screen: no `proto`, `handshake`, `CIDR`, `nftset`.
 - A paste never fails as a whole: unreadable lines are reported and kept.
-- Every action takes effect immediately; there is no Save/Apply to forget.
+- Every action takes effect immediately; there is no Save/Apply to forget, and
+  that includes the egress order and the fail-open switch.
+- The first pasted connection starts in all-traffic mode. With no policy at all
+  the tunnel would be up and unused, which users read as "the VPN is broken".
+- The split list, not the file's `AllowedIPs`, decides what uses the VPN; the
+  first working connection in the egress order carries it.
+- A `DNS =` line in a pasted file is reported as ignored: the router keeps its
+  own resolver.
 - The one hand-off to the standard interface page is explained first, because
   that page stages changes and can delete the connection this page routes.
 - Removing a connection keeps the split list; it is the part a user retyped
@@ -153,6 +162,8 @@ Resolve the name and paste the address instead.
   others wait in the egress order.
 - **Address-only split routing.** Domain lists and the DNS hijacking they need
   were dropped on purpose (the firmware repository's design notes explain why).
+- **DNS from a pasted file is ignored.** The router keeps its own resolver; the
+  page says so instead of silently accepting the line.
 - **Existing connections are not flushed.** After a switch, sessions already in
   conntrack keep pointing at the old tunnel until they expire.
 

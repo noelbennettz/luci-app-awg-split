@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:05+0800\n"
-"PO-Revision-Date: 2026-12-02 20:15+0800\n"
+"POT-Creation-Date: 2026-12-02 20:45+0800\n"
+"PO-Revision-Date: 2026-12-02 20:45+0800\n"
 "Last-Translator: \n"
 "Language-Team: Russian\n"
 "Language: ru\n"
@@ -389,11 +389,6 @@ msgstr "Сначала добавьте подключение: раздельн
 msgid "The routing engine is not running."
 msgstr "Маршрутизирующий движок не запущен."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:721
-#, javascript-format
-msgid "%d rules active"
-msgstr "активных правил: %d"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:758
 #, javascript-format
 msgid "Could not change the boot setting: %s"
@@ -589,10 +584,6 @@ msgstr ""
 msgid "Apply split routing"
 msgstr "Применить раздельную маршрутизацию"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
-msgid "Apply failover settings"
-msgstr "Применить настройки отказоустойчивости"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
 msgid "The split list is saved but not applied; press Apply split routing."
 msgstr ""
@@ -637,3 +628,94 @@ msgid ""
 msgstr ""
 "Раздельная маршрутизация всё ещё настроена на %s, которого больше нет. "
 "Примените список снова, чтобы использовать существующее подключение."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:209
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:313
+msgid ""
+"DNS settings in the file are ignored; the router keeps its own resolver."
+msgstr ""
+"Настройки DNS из файла игнорируются; роутер использует свой резолвер."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:285
+msgid "No reply from the server yet"
+msgstr "Сервер пока не ответил"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:490
+#, javascript-format
+msgid "All traffic now uses %s. You can change this under Split routing."
+msgstr ""
+"Весь трафик теперь идёт через %s. Это можно изменить в разделе раздельной "
+"маршрутизации."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:569
+msgid ""
+"Only this list decides what uses the VPN. AllowedIPs in the pasted file "
+"does not; the first working connection in Egress order carries it."
+msgstr ""
+"Только этот список определяет, что идёт через VPN. AllowedIPs из "
+"вставленного файла этого не делает; трафик несёт первое работающее "
+"подключение в порядке выхода."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:655
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:886
+msgid "Saved."
+msgstr "Сохранено."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:730
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; traffic is using the normal internet connection."
+msgstr ""
+"Раздельная маршрутизация указывает на %s, но это подключение давно не "
+"отвечало; трафик идёт через обычное интернет-подключение."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:732
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; the listed destinations are blocked."
+msgstr ""
+"Раздельная маршрутизация указывает на %s, но это подключение давно не "
+"отвечало; перечисленные назначения блокируются."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:771
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:772
+#, javascript-format
+msgid "Move %s up"
+msgstr "Переместить %s вверх"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:776
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Move %s down"
+msgstr "Переместить %s вниз"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:860
+msgid "Add at least one destination, or choose All traffic through the VPN."
+msgstr ""
+"Добавьте хотя бы одно назначение или выберите «Весь трафик через VPN»."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:921
+#, javascript-format
+msgid "%d destinations routed"
+msgstr "%d назначений маршрутизируется"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:922
+msgid ""
+"The routing policy is saved, but the routing engine has not applied it."
+msgstr ""
+"Политика маршрутизации сохранена, но механизм маршрутизации её не "
+"применил."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1166
+msgid "Save"
+msgstr "Сохранить"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1171
+msgid "Name"
+msgstr "Название"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1185
+msgid "Download configuration"
+msgstr "Скачать конфигурацию"

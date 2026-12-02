@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:05+0800\n"
-"PO-Revision-Date: 2026-12-02 20:15+0800\n"
+"POT-Creation-Date: 2026-12-02 20:45+0800\n"
+"PO-Revision-Date: 2026-12-02 20:45+0800\n"
 "Last-Translator: \n"
 "Language-Team: Traditional Chinese\n"
 "Language: zh_Hant\n"
@@ -399,11 +399,6 @@ msgstr "請先加入一條連線；分流需要一條隧道作為出口。"
 msgid "The routing engine is not running."
 msgstr "路由引擎沒有在跑。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:721
-#, javascript-format
-msgid "%d rules active"
-msgstr "%d 條規則生效中"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:758
 #, javascript-format
 msgid "Could not change the boot setting: %s"
@@ -596,10 +591,6 @@ msgstr "所有目的地都走隧道；清單會保留供分流模式使用。"
 msgid "Apply split routing"
 msgstr "套用分流"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
-msgid "Apply failover settings"
-msgstr "套用容錯設定"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
 msgid "The split list is saved but not applied; press Apply split routing."
 msgstr "分流清單已儲存但尚未套用；請按「套用分流」。"
@@ -636,3 +627,81 @@ msgid ""
 "Split routing is still set up for %s, which is gone. Apply the list again "
 "to use a connection that exists."
 msgstr "分流仍指向 %s，但它已不存在。請重新套用清單，改用現有的連線。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:209
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:313
+msgid ""
+"DNS settings in the file are ignored; the router keeps its own resolver."
+msgstr "檔案中的 DNS 設定會被忽略；路由器使用自己的解析器。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:285
+msgid "No reply from the server yet"
+msgstr "伺服器尚未回應"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:490
+#, javascript-format
+msgid "All traffic now uses %s. You can change this under Split routing."
+msgstr "所有流量現在都走 %s。可在「分流」中變更。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:569
+msgid ""
+"Only this list decides what uses the VPN. AllowedIPs in the pasted file "
+"does not; the first working connection in Egress order carries it."
+msgstr "只有這份清單決定哪些流量走 VPN；貼上檔案裡的 AllowedIPs 不算。由「出口順序」中第一條可用的連線承載。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:655
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:886
+msgid "Saved."
+msgstr "已儲存。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:730
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; traffic is using the normal internet connection."
+msgstr "分流指向 %s，但該連線近期沒有回應；流量走一般網際網路連線。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:732
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; the listed destinations are blocked."
+msgstr "分流指向 %s，但該連線近期沒有回應；清單中的目的地會被阻擋。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:771
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:772
+#, javascript-format
+msgid "Move %s up"
+msgstr "上移 %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:776
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Move %s down"
+msgstr "下移 %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:860
+msgid "Add at least one destination, or choose All traffic through the VPN."
+msgstr "請至少加入一個目的地，或選擇「所有流量走 VPN」。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:921
+#, javascript-format
+msgid "%d destinations routed"
+msgstr "%d 個目的地已分流"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:922
+msgid ""
+"The routing policy is saved, but the routing engine has not applied it."
+msgstr "路由策略已儲存，但路由引擎尚未套用。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1166
+msgid "Save"
+msgstr "儲存"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1171
+msgid "Name"
+msgstr "名稱"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1185
+msgid "Download configuration"
+msgstr "下載設定"

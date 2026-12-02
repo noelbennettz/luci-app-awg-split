@@ -102,6 +102,14 @@ check "$tmp/pbr" 'wireguard' 'wireguard is the accepted protocol prefix'
 check "$tmp/pbr" 'supported_interface' 'supported_interface is read'
 
 echo
+echo "pbr: the status files this app reads"
+# status.sh looks for our policy comment in the generated nft file and for
+# errors in pbr's status JSON; both paths are upstream details, not ours.
+check "$tmp/pbr" 'nftTempFile="/var/run/' 'nft temp file under /var/run'
+check "$tmp/pbr" 'runningStatusFile="/dev/shm/' 'status JSON under /dev/shm'
+check "$tmp/pbr" 'comment' 'policy rules carry a comment'
+
+echo
 if [ "$fail" -ne 0 ]; then
 	echo "::error::$fail upstream interface(s) changed or disappeared"
 	exit 1

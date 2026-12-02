@@ -57,12 +57,18 @@ var STYLE = [
 	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
 	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-advanced{margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-advanced .cbi-button+.cbi-button{margin-left:6px}',
+	'.awg-rename{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}',
+	'.awg-rename input{flex:1 1 12em;min-width:8em}',
+	'.awg-ifname,.awg-server{opacity:.6;font-size:.85em}',
+	'.awg-saved{margin-left:8px}',
 	'.awg-auto{margin-top:12px}',
 	'.awg-detail-row{display:flex;gap:8px;margin:2px 0;flex-wrap:wrap}',
 	'.awg-detail-label{opacity:.7;min-width:8em}',
 	'.awg-diag-heading{font-weight:bold;font-size:1.1em;margin:0 0 6px}',
 	'.awg-diag-raw{white-space:pre-wrap;font-size:.85em;max-height:40vh;overflow:auto}',
-	'@media(max-width:480px){.awg-row-actions .cbi-button{flex:1 1 45%}}'
+	'@media(max-width:480px){.awg-row-actions .cbi-button{flex:1 1 45%}}',
+	'@media(max-width:600px){.awg-row-actions .cbi-button{min-height:44px}.awg-via-btn{min-width:44px;min-height:44px;padding:0}}'
 ].join('');
 
 
@@ -75,6 +81,13 @@ function awgIfaces() {
 function peerSectionOf(name) {
 	var s = uci.sections('network', 'amneziawg_' + name);
 	return s.length ? s[0] : null;
+}
+
+function labelOf(name) {
+	var s = uci.sections('network', 'interface').filter(function (x) {
+		return x['.name'] === name;
+	})[0];
+	return s && s.description ? s.description : '';
 }
 
 /* netifd's default for 'auto' is yes, so a missing option means "on" - an older
@@ -206,6 +219,16 @@ return view.extend({
 	 * 5 seconds; the rows are cheap and rebuilding avoids stale state. */
 	refresh: function () {
 		var self = this;
+
+		/* The rows are rebuilt every 5 seconds, which would replace a text
+		 * input under the user's fingers (the display name in Settings). While
+		 * a text field in a details panel has focus, leave the rows alone; the
+		 * next poll after blur picks up the new values. */
+		var ae = document.activeElement;
+		if (ae && ae.tagName === 'INPUT' && ae.type === 'text' &&
+			ae.closest && ae.closest('.awg-details'))
+			return Promise.resolve();
+
 		return callDump().catch(function () { return { interface: [] }; })
 			.then(function (dump) {
 				self.dump = dump;
@@ -267,12 +290,20 @@ return view.extend({
 		}
 		else if (age < 0) {
 			dotClass = 'awg-dot-wait';
-			state = _('Connecting…');
+			/* "Connecting…" for ten minutes is not information. After a minute
+			 * without a handshake, say what is actually true. */
+			state = (st && st.uptime > 60) ? _('No reply from the server yet') : _('Connecting…');
 		}
 		else {
 			dotClass = 'awg-dot-up';
 			state = _('Connected') + (age >= 0 ? ' · ' + _('last success %s').format(humanAge(age)) : '');
 		}
+
+		var peer = peerSectionOf(name) || {};
+		var label = s.description || '';
+		var server = peer.endpoint_host
+			? peer.endpoint_host + (peer.endpoint_port ? ':' + peer.endpoint_port : '')
+			: '';
 
 		var btnConnect = E('button', {
 			'class': 'cbi-button cbi-button-' + (up ? 'reset' : 'apply')
@@ -300,7 +331,9 @@ return view.extend({
 		return E('div', { 'class': 'awg-row' }, [
 			E('div', { 'class': 'awg-row-head' }, [
 				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
-				E('strong', {}, [ name ]),
+				E('strong', {}, [ label || name ]),
+				label ? E('span', { 'class': 'awg-ifname' }, [ name ]) : '',
+				server ? E('span', { 'class': 'awg-server' }, [ server ]) : '',
 				E('span', { 'class': 'awg-state' }, [
 					state + (autoOn(s) ? '' : ' · ' + _('not started at boot'))
 				]),
@@ -349,8 +382,11 @@ return view.extend({
 		this.pasteToggle.addEventListener('click', function () {
 			var hidden = self.pasteBody.style.display === 'none';
 			self.pasteBody.style.display = hidden ? '' : 'none';
-			if (hidden)
+			if (hidden) {
+				while (self.feedback.firstChild)
+					self.feedback.removeChild(self.feedback.firstChild);
 				self.pasteBox.focus();
+			}
 		});
 
 		return E('div', { 'class': 'cbi-section' }, [
@@ -376,6 +412,11 @@ return view.extend({
 			self.feedback.appendChild(E('div', { 'class': 'awg-ok' }, [ okText ]));
 	},
 
+	collapsePaste: function () {
+		this.pasteBody.style.display = 'none';
+		this.pasteToggle.textContent = _('Add another connection');
+	},
+
 	addTunnel: function () {
 		var self = this;
 		var parsed = awgimport.parseAny(this.pasteBox.value);
@@ -386,6 +427,10 @@ return view.extend({
 			return Promise.resolve();
 		}
 
+		var wasEmpty = awgIfaces().length === 0;
+		var hasPolicy = !!uci.get('pbr', 'awgsplit_main', 'interface');
+		var hasList = !!(uci.get('awgsplit', 'rules', 'dest') ||
+			uci.get('awgsplit', 'rules', 'dest6'));
 		var name = nextName();
 
 		// The commit happens in a shell script on the router. rpcd's uci apply
@@ -435,9 +480,38 @@ return view.extend({
 					throw new Error((res.stderr || res.stdout || '').trim() ||
 						_('the helper exited with code %d').format(res.code));
 				self.pasteBox.value = '';
-				self.showFeedback({ warnings: parsed.warnings || [] },
-					_('%s was added and is connecting.').format(name));
-				return self.reload();
+				if (parsed.warnings && parsed.warnings.length)
+					self.showFeedback({ warnings: parsed.warnings });
+				else
+					self.collapsePaste();
+
+				/* The usual first-run expectation is that a pasted VPN is now
+				 * the VPN. With no policy at all nothing would use it, so the
+				 * first connection starts in "all traffic" mode. A second
+				 * connection must not silently change what the first one does. */
+				var firstRun = wasEmpty && !hasPolicy && !hasList;
+				if (firstRun) {
+					return self.reload().then(function () {
+						self.modeGlobal.checked = true;
+						self.syncMode();
+						return self.applySplit().then(function (ok) {
+							if (ok)
+								ui.addNotification(null, E('p', {}, [
+									_('All traffic now uses %s. You can change this under Split routing.').format(name)
+								]), 'success');
+							return self.reload();
+						});
+					});
+				}
+
+				ui.addNotification(null, E('p', {}, [
+					_('%s was added and is connecting.').format(name)
+				]), 'success');
+				/* The new tunnel joins the egress order; without persisting it
+				 * the watchdog would never see it (the Apply button is gone). */
+				return self.reload().then(function () {
+					return self.applyFailover();
+				});
 			})
 			.catch(function (err) {
 				self.showFeedback({ errors: [{ message:
@@ -460,6 +534,7 @@ return view.extend({
 
 		this.destSummary = E('span', { 'class': 'awg-summary-text' });
 		this.destFeedback = E('div', { 'class': 'awg-feedback' });
+		this.destSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.setCount = E('div', { 'class': 'awg-setcount' });
 		this.modeNote = E('div', { 'class': 'awg-route-note' }, [
 			_('Every destination goes through the tunnel; the list is kept for split mode.')
@@ -477,16 +552,25 @@ return view.extend({
 
 		/* The list is not read in "all traffic" mode. Leaving an editable box
 		 * there would invite a user to type a list that never routes. */
-		var syncMode = function () {
+		this.syncMode = function () {
 			var global = self.modeGlobal.checked;
 			self.destBox.disabled = global;
 			self.modeNote.style.display = global ? '' : 'none';
 		};
-		this.modeGlobal.addEventListener('change', syncMode);
-		this.modeSplit.addEventListener('change', syncMode);
-		syncMode();
+		this.modeGlobal.addEventListener('change', function () {
+			self.syncMode();
+			self.destSaved.textContent = '';
+		});
+		this.modeSplit.addEventListener('change', function () {
+			self.syncMode();
+			self.destSaved.textContent = '';
+		});
+		this.syncMode();
 
-		var onInput = function () { self.previewDest(); };
+		var onInput = function () {
+			self.destSaved.textContent = '';
+			self.previewDest();
+		};
 		this.destBox.addEventListener('input', onInput);
 		this.destBox.addEventListener('change', onInput);
 
@@ -495,6 +579,9 @@ return view.extend({
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, [ _('Split routing') ]),
+			E('div', { 'class': 'awg-route-note' }, [
+				_('Only this list decides what uses the VPN. AllowedIPs in the pasted file does not; the first working connection in Egress order carries it.')
+			]),
 			E('div', { 'class': 'awg-modes' }, [
 				E('label', { 'class': 'awg-mode' }, [ this.modeGlobal, ' ',
 					_('All traffic through the VPN') ]),
@@ -503,7 +590,7 @@ return view.extend({
 			]),
 			this.modeNote,
 			this.destBox,
-			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn ]),
+			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn, this.destSaved ]),
 			this.destFeedback,
 			this.setCount
 		]);
@@ -511,8 +598,8 @@ return view.extend({
 
 	/* Failover is its own section: the egress order and the fail-open choice are
 	 * about what happens when a tunnel dies, which is a different question from
-	 * what goes through it. Its Apply only touches those two settings, so a
-	 * change here never rewrites the split list. */
+	 * what goes through it. Changes apply on their own (debounced below), so a
+	 * reordered list cannot be lost by leaving the page without pressing Apply. */
 	renderFailover: function () {
 		var self = this;
 
@@ -524,11 +611,13 @@ return view.extend({
 		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
 		this.failoverNote = E('div', { 'class': 'awg-route-note' });
-		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply failover settings') ]);
-		this.failoverApply.addEventListener('click', function () { self.applyFailover(); });
+		this.failoverSaved = E('span', { 'class': 'awg-ok awg-saved' });
+		this.failOpen.addEventListener('change', function () {
+			self.failoverSaved.textContent = '';
+			self.scheduleFailover();
+		});
 
 		this.updateFailoverNote();
-		this.failoverApply.disabled = this.viaOrder.length === 0;
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, [ _('Failover') ]),
@@ -540,8 +629,19 @@ return view.extend({
 			this.viaBox,
 			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
 				_('If every connection fails, let traffic use the normal internet connection (not recommended)') ]),
-			E('div', { 'class': 'awg-summary' }, [ this.failoverApply ])
+			E('div', { 'class': 'awg-summary' }, [ this.failoverSaved ])
 		]);
+	},
+
+	/* One pbr reload per burst of arrow clicks, not one per click. */
+	scheduleFailover: function () {
+		var self = this;
+		if (this.failoverTimer)
+			clearTimeout(this.failoverTimer);
+		this.failoverTimer = setTimeout(function () {
+			self.failoverTimer = null;
+			self.applyFailover();
+		}, 400);
 	},
 
 	applyFailover: function () {
@@ -554,9 +654,9 @@ return view.extend({
 			ui.addNotification(null, E('p', {}, [
 				_('Add a connection to choose an egress.')
 			]), 'warning');
-			return Promise.resolve();
+			return Promise.resolve(false);
 		}
-		this.failoverApply.disabled = true;
+		this.failoverSaved.textContent = '';
 		return fs.exec('/usr/libexec/awg-split/set-egress.sh', [
 			'--via', this.viaOrder.join(' '),
 			'--fail-open', this.failOpen.checked ? '1' : '0'
@@ -565,14 +665,23 @@ return view.extend({
 				throw new Error((res.stderr || res.stdout || '').trim() ||
 					_('the helper exited with code %d').format(res.code));
 			return self.reload();
+		}).then(function () {
+			self.failoverSaved.textContent = _('Saved.');
+			setTimeout(function () {
+				if (self.failoverSaved)
+					self.failoverSaved.textContent = '';
+			}, 3000);
+			return true;
 		}).catch(function (err) {
 			ui.addNotification(null, E('p', {}, [
 				_('Could not apply: %s').format(err && err.message || err)
 			]), 'danger');
-		}).then(function () { self.failoverApply.disabled = false; });
+			return false;
+		});
 	},
 
 	updateFailoverNote: function () {
+		var self = this;
 		if (!this.failoverNote)
 			return;
 
@@ -610,13 +719,36 @@ return view.extend({
 			return;
 		}
 
+		/* "Currently using" must mean a tunnel with a fresh handshake, not just
+		 * a name written into the policy. The watchdog uses the same signal. */
+		var now = Math.floor(Date.now() / 1000);
+		var interval = parseInt(uci.get('awgsplit', 'main', 'probe_interval'), 10) || 30;
+		var limit = parseInt(uci.get('awgsplit', 'main', 'probe_stale'), 10) || 180;
+		if (limit < interval * 3)
+			limit = interval * 3;
+		var healthy = activeList.filter(function (n) {
+			var st = dumpOf(self.dump, n);
+			var f = self.facts[n] || {};
+			return !!(st && st.up && f.handshake > 0 &&
+				(now - f.handshake) < limit);
+		});
+		var haveFacts = Object.keys(this.facts || {}).length > 0;
+
 		if (String(enabled) !== '1') {
 			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
 				? _('No tunnel is up right now; traffic is using the normal internet connection.')
 				: _('No tunnel is up right now; the listed destinations are blocked.');
 		}
+		else if (haveFacts && healthy.length === 0) {
+			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
+				? _('Split routing points at %s, but that connection has not answered recently; traffic is using the normal internet connection.')
+					.format(activeList.join(', '))
+				: _('Split routing points at %s, but that connection has not answered recently; the listed destinations are blocked.')
+					.format(activeList.join(', '));
+		}
 		else {
-			this.failoverNote.textContent = _('Currently using %s.').format(activeList.join(', '));
+			this.failoverNote.textContent = _('Currently using %s.')
+				.format((healthy.length ? healthy : activeList).join(', '));
 		}
 	},
 
@@ -647,8 +779,17 @@ return view.extend({
 		}
 
 		this.viaOrder.forEach(function (name, idx) {
-			var up = E('button', { 'class': 'cbi-button cbi-button-neutral awg-via-btn' }, [ '▲' ]);
-			var down = E('button', { 'class': 'cbi-button cbi-button-neutral awg-via-btn' }, [ '▼' ]);
+			var label = labelOf(name) || name;
+			var up = E('button', {
+				'class': 'cbi-button cbi-button-neutral awg-via-btn',
+				'aria-label': _('Move %s up').format(label),
+				'title': _('Move %s up').format(label)
+			}, [ '▲' ]);
+			var down = E('button', {
+				'class': 'cbi-button cbi-button-neutral awg-via-btn',
+				'aria-label': _('Move %s down').format(label),
+				'title': _('Move %s down').format(label)
+			}, [ '▼' ]);
 			up.disabled = idx === 0;
 			down.disabled = idx === self.viaOrder.length - 1;
 			up.addEventListener('click', function () { self.moveVia(idx, -1); });
@@ -656,7 +797,8 @@ return view.extend({
 
 			self.viaBox.appendChild(E('div', { 'class': 'awg-via-row' }, [
 				E('span', { 'class': 'awg-via-index' }, [ String(idx + 1) + '.' ]),
-				E('strong', {}, [ name ]),
+				E('strong', {}, [ label ]),
+				label !== name ? E('span', { 'class': 'awg-ifname' }, [ name ]) : '',
 				up, down
 			]));
 		});
@@ -670,6 +812,7 @@ return view.extend({
 		this.viaOrder[idx] = this.viaOrder[j];
 		this.viaOrder[j] = t;
 		this.renderVia();
+		this.scheduleFailover();
 	},
 
 	destTextFromUci: function () {
@@ -718,11 +861,20 @@ return view.extend({
 			ui.addNotification(null, E('p', {}, [
 				_('Add a connection first: split routing needs a tunnel to send traffic to.')
 			]), 'warning');
-			return Promise.resolve();
+			return Promise.resolve(false);
 		}
 
 		var parsed = this.pending || dests.parseList(this.destBox.value);
 		var mode = this.modeGlobal.checked ? 'global' : 'split';
+
+		/* An empty policy is rejected by pbr (errorPolicyNoSrcDest) and used to
+		 * fail silently: the count simply disappeared. Say what is missing. */
+		if (mode === 'split' && parsed.v4.length === 0 && parsed.v6.length === 0) {
+			ui.addNotification(null, E('p', {}, [
+				_('Add at least one destination, or choose All traffic through the VPN.')
+			]), 'warning');
+			return Promise.resolve(false);
+		}
 
 		/* Unreadable lines are shown next to the box and left out; the rest is
 		 * still applied. That is the point of "a paste never fails as a whole". */
@@ -734,6 +886,7 @@ return view.extend({
 		];
 
 		this.applyBtn.disabled = true;
+		this.destSaved.textContent = '';
 		return fs.exec('/usr/libexec/awg-split/apply.sh', args)
 			.then(function (res) {
 				if (res.code !== 0)
@@ -743,12 +896,20 @@ return view.extend({
 				return uci.load('awgsplit').catch(function () {});
 			})
 			.then(function () { return self.refreshStatus(); })
+			.then(function () {
+				self.destSaved.textContent = _('Saved.');
+				return true;
+			})
 			.catch(function (err) {
 				ui.addNotification(null, E('p', {}, [
 					_('Could not apply: %s').format(err && err.message || err)
 				]), 'danger');
+				return false;
 			})
-			.then(function () { self.applyBtn.disabled = false; });
+			.then(function (ok) {
+				self.applyBtn.disabled = false;
+				return ok;
+			});
 	},
 
 	refreshStatus: function () {
@@ -764,9 +925,15 @@ return view.extend({
 				self.setCount.textContent = _('The routing engine is not running.');
 				return;
 			}
-			self.setCount.textContent = s.rules > 0
-				? _('%d rules active').format(s.rules)
-				: '';
+			if (!s.rules) {
+				self.setCount.textContent = '';
+				return;
+			}
+			/* Only claim "routed" when pbr actually installed the policy; the
+			 * saved list alone is not traffic. */
+			self.setCount.textContent = s.applied
+				? _('%d destinations routed').format(s.rules)
+				: _('The routing policy is saved, but the routing engine has not applied it.');
 		}).catch(function () {});
 	},
 
@@ -787,8 +954,6 @@ return view.extend({
 		this.viaOrder = order;
 		if (this.viaBox)
 			this.renderVia();
-		if (this.failoverApply)
-			this.failoverApply.disabled = order.length === 0;
 	},
 
 	reload: function () {
@@ -982,7 +1147,7 @@ return view.extend({
 			[ _('Server'), (peer.endpoint_host || '?') + ':' + (peer.endpoint_port || '') ],
 			[ _('Address'), (iface.addresses || []).join(', ') || '—' ],
 			[ _('Private key'), maskKey(iface.private_key) ],
-			[ _('Server key'), maskKey(peer.public_key) ],
+			[ _('Server key'), peer.public_key || '—' ],
 			[ _('MTU'), iface.mtu || _('automatic') ],
 			[ _('Obfuscation'), [
 				iface.awg_jc ? 'Jc ' + iface.awg_jc : '',
@@ -1001,6 +1166,26 @@ return view.extend({
 				E('code', {}, [ String(r[1]) ])
 			]));
 		});
+		/* The row shows awg0/awg1; a display label makes two servers tell
+		 * themselves apart without renaming anything UCI or pbr rely on. */
+		var nameInput = E('input', {
+			'type': 'text',
+			'class': 'cbi-input-text',
+			'value': iface.description || '',
+			'placeholder': name,
+			'maxlength': 40
+		});
+		var btnName = E('button', {
+			'class': 'cbi-button cbi-button-neutral'
+		}, [ _('Save') ]);
+		btnName.addEventListener('click', function () {
+			self.setLabel(name, nameInput.value, btnName);
+		});
+		box.appendChild(E('div', { 'class': 'awg-rename' }, [
+			E('span', { 'class': 'awg-detail-label' }, [ _('Name') ]),
+			nameInput, btnName
+		]));
+
 		/* A bare link to the interface page was the one thing on this page that
 		 * jumped somewhere with different rules (staged changes, Save & Apply,
 		 * the protocol itself editable). The button now opens a short
@@ -1009,7 +1194,11 @@ return view.extend({
 			'class': 'cbi-button cbi-button-neutral'
 		}, [ _('Advanced settings') ]);
 		btnAdvanced.addEventListener('click', function () { self.showAdvanced(name); });
-		box.appendChild(E('div', { 'class': 'awg-advanced' }, [ btnAdvanced ]));
+		var btnExport = E('button', {
+			'class': 'cbi-button cbi-button-neutral'
+		}, [ _('Download configuration') ]);
+		btnExport.addEventListener('click', function () { self.downloadConfig(name); });
+		box.appendChild(E('div', { 'class': 'awg-advanced' }, [ btnExport, btnAdvanced ]));
 
 		/* The switch behind netifd's 'auto' option. Off writes auto=0 and takes
 		 * the tunnel down now, because the option only decides what happens at
@@ -1049,6 +1238,85 @@ return view.extend({
 			]),
 			E('div', { 'class': 'right' }, [ cancel, ' ', go ])
 		]);
+	},
+
+	setLabel: function (name, value, btn) {
+		var self = this;
+		var label = String(value || '').replace(/[\r\n]+/g, ' ').trim();
+		if (btn)
+			btn.disabled = true;
+		return fs.exec('/usr/libexec/awg-split/label.sh',
+			[ '--name', name, '--label', label ])
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reload();
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not apply: %s').format(err && err.message || err)
+				]), 'danger');
+			})
+			.then(function () {
+				if (btn && btn.parentNode)
+					btn.disabled = false;
+			});
+	},
+
+	/* Rebuild the same .conf shape the user pasted, from UCI. The private key
+	 * is included on purpose: the download is what makes a tunnel portable. */
+	downloadConfig: function (name) {
+		var iface = uci.sections('network', 'interface').filter(function (s) {
+			return s['.name'] === name;
+		})[0] || {};
+		var peer = peerSectionOf(name) || {};
+		var lines = [ '[Interface]',
+			'PrivateKey = ' + (iface.private_key || '') ];
+
+		if ((iface.addresses || []).length)
+			lines.push('Address = ' + iface.addresses.join(', '));
+		if (iface.mtu)
+			lines.push('MTU = ' + iface.mtu);
+
+		var awgMap = {
+			awg_jc: 'Jc', awg_jmin: 'Jmin', awg_jmax: 'Jmax',
+			awg_s1: 'S1', awg_s2: 'S2', awg_s3: 'S3', awg_s4: 'S4',
+			awg_h1: 'H1', awg_h2: 'H2', awg_h3: 'H3', awg_h4: 'H4',
+			awg_i1: 'I1', awg_i2: 'I2', awg_i3: 'I3', awg_i4: 'I4', awg_i5: 'I5',
+			awg_header_protection_key: 'HeaderProtectionKey',
+			awg_content_padding_addition: 'ContentPaddingAddition',
+			awg_rekey_after_time: 'RekeyAfterTime',
+			awg_rekey_timeout: 'RekeyTimeout',
+			awg_reject_after_time: 'RejectAfterTime',
+			awg_keepalive_timeout: 'KeepaliveTimeout',
+			awg_max_handshake_attempts: 'MaxHandshakeAttempts',
+			awg_random_trailers: 'RandomTrailers',
+			awg_disable_cookies: 'DisableCookies'
+		};
+		Object.keys(awgMap).forEach(function (k) {
+			if (iface[k] !== undefined && iface[k] !== '')
+				lines.push(awgMap[k] + ' = ' + iface[k]);
+		});
+
+		lines.push('', '[Peer]');
+		lines.push('PublicKey = ' + (peer.public_key || ''));
+		if (peer.preshared_key)
+			lines.push('PresharedKey = ' + peer.preshared_key);
+		lines.push('Endpoint = ' + (peer.endpoint_host || '') + ':' +
+			(peer.endpoint_port || '51820'));
+		lines.push('AllowedIPs = ' + ((peer.allowed_ips || []).join(', ') ||
+			'0.0.0.0/0'));
+		if (peer.persistent_keepalive)
+			lines.push('PersistentKeepalive = ' + peer.persistent_keepalive);
+
+		var blob = new Blob([ lines.join('\n') + '\n' ], { 'type': 'text/plain' });
+		var url = URL.createObjectURL(blob);
+		var a = E('a', { 'href': url, 'download': name + '.conf' });
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
 	},
 
 	remove: function (name) {

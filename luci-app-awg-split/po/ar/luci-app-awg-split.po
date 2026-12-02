@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:05+0800\n"
-"PO-Revision-Date: 2026-12-02 20:15+0800\n"
+"POT-Creation-Date: 2026-12-02 20:45+0800\n"
+"PO-Revision-Date: 2026-12-02 20:45+0800\n"
 "Last-Translator: \n"
 "Language-Team: Arabic\n"
 "Language: ar\n"
@@ -389,11 +389,6 @@ msgstr "أضف اتصالًا أولًا: يحتاج التوجيه المقسّ
 msgid "The routing engine is not running."
 msgstr "محرّك التوجيه لا يعمل."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:721
-#, javascript-format
-msgid "%d rules active"
-msgstr "%d قاعدة نشطة"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:758
 #, javascript-format
 msgid "Could not change the boot setting: %s"
@@ -588,10 +583,6 @@ msgstr "جميع الوجهات تمر عبر النفق؛ تُحفظ القائ
 msgid "Apply split routing"
 msgstr "تطبيق توجيه مقسّم"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
-msgid "Apply failover settings"
-msgstr "تطبيق إعدادات تجاوز الفشل"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
 msgid "The split list is saved but not applied; press Apply split routing."
 msgstr "قائمة التقسيم محفوظة لكنها غير مطبّقة؛ اضغط «تطبيق توجيه مقسّم»."
@@ -633,3 +624,87 @@ msgid ""
 msgstr ""
 "توجيه التقسيم ما زال مضبوطًا على %s، وهو غير موجود. طبّق القائمة مرة أخرى "
 "لاستخدام اتصال موجود."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:209
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:313
+msgid ""
+"DNS settings in the file are ignored; the router keeps its own resolver."
+msgstr "إعدادات DNS في الملف تُتجاهَل؛ يحتفظ الموجّه بمُحلّله الخاص."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:285
+msgid "No reply from the server yet"
+msgstr "لا رد من الخادم بعد"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:490
+#, javascript-format
+msgid "All traffic now uses %s. You can change this under Split routing."
+msgstr "كل المرور يستخدم %s الآن. يمكنك تغيير ذلك من توجيه التقسيم."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:569
+msgid ""
+"Only this list decides what uses the VPN. AllowedIPs in the pasted file "
+"does not; the first working connection in Egress order carries it."
+msgstr ""
+"هذه القائمة وحدها تحدد ما يستخدم VPN. لا يحدده AllowedIPs في الملف "
+"الملصق؛ أول اتصال يعمل في ترتيب الخروج يحمله."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:655
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:886
+msgid "Saved."
+msgstr "تم الحفظ."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:730
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; traffic is using the normal internet connection."
+msgstr ""
+"توجيه التقسيم يشير إلى %s، لكن ذلك الاتصال لم يستجب مؤخرًا؛ المرور يستخدم "
+"اتصال الإنترنت العادي."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:732
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; the listed destinations are blocked."
+msgstr ""
+"توجيه التقسيم يشير إلى %s، لكن ذلك الاتصال لم يستجب مؤخرًا؛ الوجهات "
+"المدرجة محجوبة."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:771
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:772
+#, javascript-format
+msgid "Move %s up"
+msgstr "نقل %s إلى الأعلى"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:776
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Move %s down"
+msgstr "نقل %s إلى الأسفل"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:860
+msgid "Add at least one destination, or choose All traffic through the VPN."
+msgstr "أضف وجهة واحدة على الأقل، أو اختر «كل المرور عبر VPN»."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:921
+#, javascript-format
+msgid "%d destinations routed"
+msgstr "%d وجهة تمر عبر النفق"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:922
+msgid ""
+"The routing policy is saved, but the routing engine has not applied it."
+msgstr "حُفظت سياسة التوجيه، لكن محرك التوجيه لم يطبّقها بعد."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1166
+msgid "Save"
+msgstr "حفظ"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1171
+msgid "Name"
+msgstr "الاسم"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1185
+msgid "Download configuration"
+msgstr "تنزيل الإعدادات"

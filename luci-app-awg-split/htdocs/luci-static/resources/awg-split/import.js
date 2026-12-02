@@ -202,6 +202,11 @@ function parseConf(text) {
 	if (result.addresses.length === 0 && !addressSeen)
 		result.warnings.push({ message:
 			_('No address in [Interface] Address; the tunnel will come up without one.') });
+	/* The router has one resolver; a DNS line in the file is not applied to it.
+	 * Accepting it silently is worse than saying so. */
+	if (result.dns.length)
+		result.warnings.push({ message:
+			_('DNS settings in the file are ignored; the router keeps its own resolver.') });
 
 	return result;
 }
@@ -301,6 +306,16 @@ function parseVpnLink(text) {
 		var allowed = awg.allowed_ips || containers[0].allowed_ips || [];
 		if (Array.isArray(allowed))
 			result.peer.allowed_ips = allowed.slice();
+	}
+	// The embedded-conf path already warned about DNS; the JSON-only path has
+	// the same gap and must not be quiet about it.
+	if (result.dns.length) {
+		var dnsWarning = _('DNS settings in the file are ignored; the router keeps its own resolver.');
+		var seen = (result.warnings || []).some(function (w) {
+			return w.message === dnsWarning;
+		});
+		if (!seen)
+			result.warnings.push({ message: dnsWarning });
 	}
 	result.warnings = (result.warnings || []).concat(warnings);
 	return result;

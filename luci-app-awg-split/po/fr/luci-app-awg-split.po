@@ -7,8 +7,8 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-02 20:05+0800\n"
-"PO-Revision-Date: 2026-12-02 20:15+0800\n"
+"POT-Creation-Date: 2026-12-02 20:45+0800\n"
+"PO-Revision-Date: 2026-12-02 20:45+0800\n"
 "Last-Translator: \n"
 "Language-Team: French\n"
 "Language: fr\n"
@@ -389,11 +389,6 @@ msgstr "Ajoutez d’abord une connexion : le routage séparé a besoin d’un tu
 msgid "The routing engine is not running."
 msgstr "Le moteur de routage ne tourne pas."
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:721
-#, javascript-format
-msgid "%d rules active"
-msgstr "%d règles actives"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:758
 #, javascript-format
 msgid "Could not change the boot setting: %s"
@@ -590,10 +585,6 @@ msgstr ""
 msgid "Apply split routing"
 msgstr "Appliquer le routage séparé"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:527
-msgid "Apply failover settings"
-msgstr "Appliquer les réglages de basculement"
-
 #: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:584
 msgid "The split list is saved but not applied; press Apply split routing."
 msgstr ""
@@ -638,3 +629,95 @@ msgid ""
 msgstr ""
 "Le routage séparé est encore réglé sur %s, qui n'existe plus. Appliquez "
 "la liste à nouveau pour utiliser une connexion existante."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:209
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:313
+msgid ""
+"DNS settings in the file are ignored; the router keeps its own resolver."
+msgstr ""
+"Les réglages DNS du fichier sont ignorés ; le routeur garde son propre "
+"résolveur."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:285
+msgid "No reply from the server yet"
+msgstr "Pas encore de réponse du serveur"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:490
+#, javascript-format
+msgid "All traffic now uses %s. You can change this under Split routing."
+msgstr ""
+"Tout le trafic passe désormais par %s. Vous pouvez le modifier dans "
+"Routage séparé."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:569
+msgid ""
+"Only this list decides what uses the VPN. AllowedIPs in the pasted file "
+"does not; the first working connection in Egress order carries it."
+msgstr ""
+"Seule cette liste décide de ce qui utilise le VPN. AllowedIPs du fichier "
+"collé ne le fait pas ; la première connexion qui fonctionne dans l'ordre "
+"de sortie s'en charge."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:655
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:886
+msgid "Saved."
+msgstr "Enregistré."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:730
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; traffic is using the normal internet connection."
+msgstr ""
+"Le routage séparé pointe vers %s, mais cette connexion n'a pas répondu "
+"récemment ; le trafic utilise la connexion Internet normale."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:732
+#, javascript-format
+msgid ""
+"Split routing points at %s, but that connection has not answered "
+"recently; the listed destinations are blocked."
+msgstr ""
+"Le routage séparé pointe vers %s, mais cette connexion n'a pas répondu "
+"récemment ; les destinations de la liste sont bloquées."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:771
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:772
+#, javascript-format
+msgid "Move %s up"
+msgstr "Monter %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:776
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
+#, javascript-format
+msgid "Move %s down"
+msgstr "Descendre %s"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:860
+msgid "Add at least one destination, or choose All traffic through the VPN."
+msgstr ""
+"Ajoutez au moins une destination ou choisissez Tout le trafic via le VPN."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:921
+#, javascript-format
+msgid "%d destinations routed"
+msgstr "%d destinations routées"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:922
+msgid ""
+"The routing policy is saved, but the routing engine has not applied it."
+msgstr ""
+"La politique de routage est enregistrée, mais le moteur de routage ne l'a "
+"pas appliquée."
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1166
+msgid "Save"
+msgstr "Enregistrer"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1171
+msgid "Name"
+msgstr "Nom"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1185
+msgid "Download configuration"
+msgstr "Télécharger la configuration"
