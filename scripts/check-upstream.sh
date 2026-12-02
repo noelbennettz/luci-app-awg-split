@@ -94,8 +94,9 @@ done
 echo
 echo "pbr: the behaviour we work around"
 # is_wg() only accepts a protocol whose name starts with "wireguard", which is
-# why every helper whitelists awg interfaces in supported_interface (common.sh). If this
-# ever learns about amneziawg, the whitelist becomes redundant but harmless.
+# why every helper whitelists awg interfaces in supported_interface (common.sh).
+# If this ever learns about amneziawg, the whitelist becomes redundant but
+# harmless.
 check "$tmp/pbr" 'is_wg\(\)' 'is_wg()'
 check "$tmp/pbr" 'wireguard' 'wireguard is the accepted protocol prefix'
 # status.sh/UI read the policy's live interface from this option.
