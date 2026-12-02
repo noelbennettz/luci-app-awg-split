@@ -20,6 +20,10 @@ on:
   push:
     branches: [ main ]
   pull_request:
+  schedule:
+    # Weekly. The point of this workflow is to notice upstream drift even when
+    # nobody touched this repository.
+    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -44,6 +48,7 @@ jobs:
     - name: Shell scripts
       run: |
         shellcheck -x \
+          scripts/*.sh \
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
           luci-app-awg-split/root/etc/init.d/awgsplit
 
@@ -80,3 +85,16 @@ jobs:
           exit 1
         fi
         git diff --check HEAD~1..HEAD 2>/dev/null || true
+
+  # Everything this app assumes about the packages it sits on, checked against
+  # what upstream actually ships today. Seconds, no build, no root.
+  upstream:
+    name: Upstream interfaces
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Every upstream interface this app depends on still exists
+      run: scripts/check-upstream.sh
