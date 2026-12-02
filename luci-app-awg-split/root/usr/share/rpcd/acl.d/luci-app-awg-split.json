@@ -21,7 +21,8 @@
 				"/usr/libexec/awg-split/remove.sh": [ "exec" ],
 				"/usr/libexec/awg-split/apply.sh": [ "exec" ],
 				"/usr/libexec/awg-split/status.sh": [ "exec" ],
-				"/usr/libexec/awg-split/diag.sh": [ "exec" ]
+				"/usr/libexec/awg-split/diag.sh": [ "exec" ],
+				"/usr/libexec/awg-split/set-egress.sh": [ "exec" ]
 			}
 		}
 	}

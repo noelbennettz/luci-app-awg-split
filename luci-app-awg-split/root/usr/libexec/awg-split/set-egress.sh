@@ -1,0 +1,36 @@
+#!/bin/sh
+# Change only the failover settings: the egress order and the fail-open choice.
+#
+# The destination list belongs to the split-routing page and must survive this,
+# so this script touches awgsplit.main.fail_open and awgsplit.rules.via and
+# nothing else. The watchdog is restarted so a new order takes effect at once.
+#
+# Usage: set-egress.sh --via "awg0 awg1" [--fail-open 0|1]
+set -e
+
+VIA=''
+FAILOPEN=''
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--via)       VIA=$2; shift 2 ;;
+		--fail-open) FAILOPEN=$2; shift 2 ;;
+		*) echo "unknown argument: $1" >&2; exit 2 ;;
+	esac
+done
+
+[ -n "$VIA" ] || { echo "missing --via" >&2; exit 2; }
+[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+
+if [ -n "$FAILOPEN" ]; then
+	uci set awgsplit.main.fail_open="$FAILOPEN"
+fi
+
+uci -q delete awgsplit.rules.via 2>/dev/null || true
+for i in $VIA; do
+	uci add_list "awgsplit.rules.via=$i"
+done
+
+uci commit awgsplit
+/etc/init.d/awgsplit restart >/dev/null 2>&1 || true
+echo "ok $VIA"

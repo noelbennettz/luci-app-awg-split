@@ -168,6 +168,7 @@ return view.extend({
 		]);
 		var paste = this.renderPaste();
 		var split = this.renderSplit();
+		var failover = this.renderFailover();
 
 		var root = E('div', { 'class': 'cbi-map' }, [
 			E('style', {}, [ STYLE ]),
@@ -178,7 +179,8 @@ return view.extend({
 			list,
 			empty,
 			paste,
-			split
+			split,
+			failover
 		]);
 
 		this.tunnels = list;
@@ -231,11 +233,11 @@ return view.extend({
 					self.refreshStatus();
 					uci.unload('pbr');
 					uci.load('pbr').catch(function () {}).then(function () {
-						self.updateSplitNote();
+						self.updateFailoverNote();
 					});
 				}
 				else {
-					self.updateSplitNote();
+					self.updateFailoverNote();
 				}
 			});
 	},
@@ -439,20 +441,12 @@ return view.extend({
 		this.applyBtn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply') ]);
 		this.applyBtn.addEventListener('click', function () { self.applySplit(); });
 
-		this.viaOrder = this.viaFromUci();
-		this.viaBox = E('div', { 'class': 'awg-via' });
-		this.renderVia();
-
-		this.failOpen = E('input', { 'type': 'checkbox' });
-		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
-
 		var onInput = function () { self.previewDest(); };
 		this.destBox.addEventListener('input', onInput);
 		this.destBox.addEventListener('change', onInput);
 
 		this.previewDest();
 		this.refreshStatus();
-		this.updateSplitNote();
 
 		return E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, [ _('Split routing') ]),
@@ -465,13 +459,77 @@ return view.extend({
 			this.destBox,
 			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn ]),
 			this.destFeedback,
-			this.setCount,
+			this.setCount
+		]);
+	},
+
+	/* Failover is its own section: the egress order and the fail-open choice are
+	 * about what happens when a tunnel dies, which is a different question from
+	 * what goes through it. Its Apply only touches those two settings, so a
+	 * change here never rewrites the split list. */
+	renderFailover: function () {
+		var self = this;
+
+		this.viaOrder = this.viaFromUci();
+		this.viaBox = E('div', { 'class': 'awg-via' });
+		this.renderVia();
+
+		this.failOpen = E('input', { 'type': 'checkbox' });
+		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
+
+		this.failoverNote = E('div', { 'class': 'awg-route-note' });
+		this.failoverApply = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Apply') ]);
+		this.failoverApply.addEventListener('click', function () { self.applyFailover(); });
+
+		this.updateFailoverNote();
+
+		return E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, [ _('Failover') ]),
+			E('div', { 'class': 'cbi-map-descr' }, [
+				_('Which connection carries the traffic, and what happens when none of them work.')
+			]),
+			this.failoverNote,
 			E('div', { 'class': 'awg-via-label' }, [ _('Egress order') ]),
 			this.viaBox,
 			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
 				_('If every connection fails, let traffic use the normal internet connection (not recommended)') ]),
-			this.splitNote
+			E('div', { 'class': 'awg-summary' }, [ this.failoverApply ])
 		]);
+	},
+
+	applyFailover: function () {
+		var self = this;
+		this.failoverApply.disabled = true;
+		return fs.exec('/usr/libexec/awg-split/set-egress.sh', [
+			'--via', this.viaOrder.join(' '),
+			'--fail-open', this.failOpen.checked ? '1' : '0'
+		]).then(function (res) {
+			if (res.code !== 0)
+				throw new Error((res.stderr || res.stdout || '').trim() ||
+					_('the helper exited with code %d').format(res.code));
+			return self.reload();
+		}).catch(function (err) {
+			ui.addNotification(null, E('p', {}, [
+				_('Could not apply: %s').format(err && err.message || err)
+			]), 'danger');
+		}).then(function () { self.failoverApply.disabled = false; });
+	},
+
+	updateFailoverNote: function () {
+		if (!this.failoverNote)
+			return;
+
+		var active = uci.get('pbr', 'awgsplit_main', 'interface');
+		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
+
+		if (!active || String(enabled) !== '1') {
+			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
+				? _('No tunnel is up right now; traffic is using the normal internet connection.')
+				: _('No tunnel is up right now; the listed destinations are blocked.');
+		}
+		else {
+			this.failoverNote.textContent = _('Currently using %s.').format(active);
+		}
 	},
 
 	viaFromUci: function () {
@@ -524,35 +582,6 @@ return view.extend({
 		this.viaOrder[idx] = this.viaOrder[j];
 		this.viaOrder[j] = t;
 		this.renderVia();
-	},
-
-	/* Which tunnel the policy actually uses right now, and how many are waiting
-	 * behind it. With more than one connection this is the difference between
-	 * "it works" and "I added a second one for nothing". */
-	updateSplitNote: function () {
-		if (!this.splitNote)
-			return;
-		var ifaces = awgIfaces();
-		if (ifaces.length === 0) {
-			this.splitNote.textContent = '';
-			return;
-		}
-
-		var active = uci.get('pbr', 'awgsplit_main', 'interface');
-		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
-
-		if (!active || String(enabled) !== '1') {
-			this.splitNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
-				? _('No tunnel is up; traffic is going out the normal internet connection.')
-				: _('No tunnel is up; the listed destinations are blocked.');
-			return;
-		}
-
-		if (ifaces.length === 1)
-			this.splitNote.textContent = _('Traffic leaves through %s.').format(active);
-		else
-			this.splitNote.textContent = _('Traffic leaves through %s; %d more in reserve.')
-				.format(active, ifaces.length - 1);
 	},
 
 	destTextFromUci: function () {
@@ -613,9 +642,7 @@ return view.extend({
 			'--iface', ifaces[0]['.name'],
 			'--mode', mode,
 			'--v4', parsed.v4.join('\n'),
-			'--v6', parsed.v6.join('\n'),
-			'--via', this.viaOrder.join(' '),
-			'--fail-open', this.failOpen.checked ? '1' : '0'
+			'--v6', parsed.v6.join('\n')
 		];
 
 		this.applyBtn.disabled = true;
