@@ -225,7 +225,7 @@ return view.extend({
 		this.dump = data[1] || { interface: [] };
 		this.facts = {};
 		this.openDetails = {};
-		var list = E('div', { 'id': 'awg-tunnels' }, []);
+		var list = E('div', {}, []);
 		var empty = E('div', { 'id': 'awg-empty', 'class': 'awg-empty' }, [
 			E('h4', {}, [ _('No connection yet') ]),
 			E('p', {}, [ _('Paste your vpn:// link below and press Add. Copy it from AmneziaVPN with "Share" - no other setting is needed.') ])
@@ -688,7 +688,7 @@ return view.extend({
 		/* A missing option is an install from before this switch existed,
 		 * which had no DNS handling at all; the intended state is on. */
 		this.dnsBox.checked = !(saved === '0');
-		this.dnsState = E('div', { 'class': 'awg-route-note', 'id': 'awg-dns-state' });
+		this.dnsState = E('div', { 'class': 'awg-route-note' });
 		this.dnsSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.dnsBox.addEventListener('change', function () {
 			self.dnsSaved.textContent = '';
@@ -707,7 +707,7 @@ return view.extend({
 
 		this.updateDnsState();
 
-		return E('div', { 'class': 'awg-dns' }, [
+		return E('div', {}, [
 			E('div', { 'class': 'awg-subhead' }, [ _('DNS') ]),
 			E('label', { 'class': 'awg-mode' }, [ this.dnsBox, ' ',
 				_('Send name lookups through the VPN') ]),
