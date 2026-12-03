@@ -10,7 +10,7 @@
 #   tests       the helper scripts through their fake-command harness, the page
 #               parsers through node --test, and every script parsed by the ash
 #               that OpenWrt actually runs
-#   shellcheck  every script, in both the POSIX and the busybox dialect
+#   shellcheck  every script
 #   msgfmt      all six translations compile, keep their format strings and
 #               have no string left in English
 #   node --check the three LuCI modules parse
@@ -104,16 +104,9 @@ jobs:
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
           luci-app-awg-split/root/etc/init.d/awgsplit
 
-    # The same files against the dialect that ships on the router, which has a
-    # different idea of what is portable.
-    - name: Shell scripts, busybox dialect
-      run: |
-        shellcheck -s busybox -x \
-          scripts/*.sh \
-          tests/run.sh \
-          tests/fakes/* \
-          luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
-          luci-app-awg-split/root/etc/init.d/awgsplit
+    # No shellcheck -s busybox here on purpose: that dialect only exists from
+    # ShellCheck 0.10 and the runner ships older. The shell the router has is
+    # checked for real in the Test job, by parsing every script with busybox ash.
 
     - name: Translations compile
       run: |

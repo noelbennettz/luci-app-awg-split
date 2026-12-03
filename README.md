@@ -203,7 +203,7 @@ Resolve the name and paste the address instead.
 | `luci-app-awg-split/` | the package itself: `Makefile`, `htdocs/` (the page and its two parsers), `root/` (shell helpers, procd init, ACL, default config), `po/` |
 | `scripts/check-upstream.sh` | the contract test: every upstream interface this app relies on, checked weekly |
 | `tests/` | fake-command suite for the watchdog (`sh tests/run.sh`) and the two page parsers (`node --test tests/js/parsers.test.mjs`) |
-| `.github/workflows/validate.yml` | three jobs: `Test` (both suites, plus `node --check` and every script parsed by `busybox ash`), `Lint` (shellcheck in the POSIX and busybox dialects, `msgfmt`, YAML), `Upstream interfaces` |
+| `.github/workflows/validate.yml` | three jobs: `Test` (both suites, `node --check`, and every script parsed by `busybox ash`), `Lint` (shellcheck, `msgfmt`, YAML), `Upstream interfaces` |
 | `screenshots/` | the page in four themes |
 
 ## Known limits
@@ -259,9 +259,8 @@ The watchdog's health model has a test suite that needs neither root nor a
 router: `sh tests/run.sh`. It replaces `uci`, `ubus`, `awg`, `ping`, `nslookup`
 and the clock with fakes, then runs `failover.sh --once`, `dns.sh`, `diag.sh`
 and `link.sh` through probe hysteresis, backoff, DNS states, manual disconnects
-and a moved endpoint. CI runs both suites on every push, and also checks that
-every script parses under `busybox ash` and survives `shellcheck -s busybox` -
-dash accepts a few things the router's shell does not.
+and a moved endpoint. CI runs both suites on every push, and parses every script
+with `busybox ash` - dash accepts a few things the router's shell does not.
 
 ## Licence
 
