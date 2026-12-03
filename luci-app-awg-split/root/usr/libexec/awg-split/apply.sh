@@ -14,8 +14,11 @@
 # one keeps whatever they last wrote.
 set -e
 
+LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 # shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
-. /usr/libexec/awg-split/common.sh
+. "$LIB/common.sh"
+
+die() { echo "$*" >&2; exit 2; }
 
 IFACE=''
 MODE='split'
@@ -32,11 +35,36 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-[ -n "$IFACE" ] || { echo "missing --iface" >&2; exit 2; }
+[ -n "$IFACE" ] || die "missing --iface"
+case "$MODE" in
+	split|global) : ;;
+	*) die "invalid mode: $MODE" ;;
+esac
+# A policy that names a connection which does not exist is rejected by pbr on
+# every start, and the page cannot tell that from an empty split list. Say it
+# here, where the message can reach the button that was pressed.
+uci -q get "network.$IFACE" >/dev/null 2>&1 || die "no such connection: $IFACE"
+
+# Every prefix the page sends is already a valid CIDR; this is the barrier for a
+# caller that is not the page. A stray token would otherwise end up in the nft
+# rule list, where pbr's error is a log line nobody reads.
+check_prefix() {
+	case "$1" in
+		''|*[!0-9A-Fa-f:./]*) die "invalid destination: $1" ;;
+	esac
+}
+set -f
+for d in $V4 $V6; do
+	check_prefix "$d"
+done
+set +f
+case "$V4$V6" in
+	*' '*|*'	'*) die "invalid destination: whitespace inside a prefix" ;;
+esac
 
 # uci refuses to create a section in a config file that does not exist yet, and
 # an upgraded or hand-cleaned system may have lost the default one.
-[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit 2>/dev/null || true
 
 POLICY=awgsplit_main
 has_v6=0
@@ -180,5 +208,5 @@ fi
 # The resolver follows the tunnel that now carries traffic. dns.sh decides
 # whether it can (the option is on, the tunnel is healthy, its file carried a
 # DNS line) and is a no-op otherwise.
-/usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
+"$LIB/dns.sh" --apply >/dev/null 2>&1 || true
 echo "ok $MODE via $IFACE"

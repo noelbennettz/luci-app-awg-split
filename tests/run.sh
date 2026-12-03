@@ -46,9 +46,22 @@ echo "pbr $*" >> "${STATE:?}/pbr.log"
 EOF
 chmod +x "$TMP/pbr"
 
+# A dnsmasq init script that behaves like the real one until a test asks for a
+# restart that leaves the daemon dead - the failure mode that used to take the
+# LAN's resolver down with it.
+cat > "$TMP/dnsmasq.init" <<'EOF'
+#!/bin/sh
+if [ "$(cat "${STATE:?}/break-dnsmasq" 2>/dev/null || echo 0)" = 1 ]; then
+	echo 0 > "$STATE/dnsmasq.alive"
+fi
+exit 0
+EOF
+chmod +x "$TMP/dnsmasq.init"
+
 export PATH="$TMP/bin:$PATH"
 export STATE UCI_DB="$DB" AWGSPLIT_STATE="$STATE" AWGSPLIT_DIR="$TMP/lib" \
-	PBR_INIT="$TMP/pbr" AWGSPLIT_RESOLV_CONF="$TMP/resolv.auto"
+	PBR_INIT="$TMP/pbr" AWGSPLIT_RESOLV_CONF="$TMP/resolv.auto" \
+	DNSMASQ_INIT="$TMP/dnsmasq.init"
 : > "$DB"
 
 FAILED=0
@@ -74,6 +87,10 @@ uci_get() { "$TMP/bin/uci" -q get "$1" 2>/dev/null || true; }
 reset_all() {
 	: > "$DB"
 	rm -rf "${STATE:?}"/* 2>/dev/null || true
+	# dnsmasq is alive and survives a restart unless a test says otherwise; the
+	# two files are what tests/fakes/pgrep and the stub init script read.
+	echo 1 > "$STATE/dnsmasq.alive"
+	rm -f "$STATE/break-dnsmasq"
 	printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$TMP/resolv.auto"
 	uci_set awgsplit.main.probe_fail 2
 	uci_set awgsplit.main.probe_timeout 1
@@ -418,6 +435,130 @@ check 'disconnect takes the interface down' "$(grep -c '^ifdown awg0$' "$STATE/l
 link_rc --name awg0 --up >/dev/null
 check_no_file "$STATE/manual.awg0" 'connect clears the marker'
 check 'connect brings the interface up' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+
+# ---------------------------------------------------------------------------
+printf '# dnsmasq: a restart that leaves it dead is rolled back\n'
+# The failure this covers: noresolv=1 plus a server list dnsmasq will not start
+# with. The page returns, the resolver is down, and every client on the LAN
+# loses name resolution until someone opens a shell.
+reset_all
+uci_set awgsplit.main.dns_tunnel 0
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
+echo 1 > "$STATE/break-dnsmasq"
+sh "$PKG/dns.sh" --set 1 >/dev/null 2>&1
+check 'a resolver change that kills dnsmasq exits non-zero' "$?" 1
+check 'the tunnel resolver is not installed' "$(uci_get awgsplit.dns)" ''
+check 'the lease resolvers are back' "$(uci_get 'dhcp.@dnsmasq[0].noresolv')" ''
+check 'and no tunnel server is left in the list' \
+	"$(uci_get 'dhcp.@dnsmasq[0].server')" ''
+check 'and the switch is back where it was, not on' \
+	"$(uci_get awgsplit.main.dns_tunnel)" 0
+
+# The endpoint forwarders are the other way a dnsmasq rule this app wrote can
+# keep the daemon from starting; the set that worked has to come back.
+reset_all
+uci_set awgsplit.main.dns_tunnel 1
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+uci_set network.awg0peer.endpoint_host vpn.test
+echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'the first forwarder is installed' "$(uci_get awgsplit.dns.epserver)" \
+	'/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+echo 1 > "$STATE/break-dnsmasq"
+uci_set network.awg0peer.endpoint_host vpn2.test
+sh "$PKG/dns.sh" --sync-endpoints >/dev/null 2>&1
+check 'a refused forwarder is not kept' "$(uci_get awgsplit.dns.epserver)" \
+	'/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
+	*'/vpn2.test/'*) not_ok 'the refused forwarder is still in dnsmasq' ;;
+	*) ok 'the refused forwarder is out of dnsmasq' ;;
+esac
+check 'the refusal is logged' \
+	"$(grep -c 'dnsmasq refused the endpoint forwarder' "$STATE/log")" 1
+
+# ---------------------------------------------------------------------------
+printf '# add.sh: nothing the page did not produce reaches UCI\n'
+K='AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+add_rc() { sh "$PKG/add.sh" "$@"; }
+add_fails() {
+	desc=$1
+	shift
+	out=$(add_rc "$@" 2>&1)
+	rc=$?
+	if [ "$rc" = 2 ]; then
+		ok "$desc"
+	else
+		not_ok "$desc: rc=$rc, said '$out'"
+	fi
+}
+reset_all
+add_fails 'a name that is not an interface name is refused' \
+	--name 'awg0 x' --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 51820
+add_fails 'a shell metacharacter in the name is refused' \
+	--name 'awg0;reboot' --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 51820
+add_fails 'a port above 65535 is refused' \
+	--name awg2 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 70000
+add_fails 'a port that is not a number is refused' \
+	--name awg2 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 1234x
+add_fails 'a truncated key is refused' \
+	--name awg2 --private-key AAAA --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 51820
+add_fails 'a host with a slash (a dnsmasq rule in the making) is refused' \
+	--name awg2 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 'vpn.test/evil' --endpoint-port 51820
+add_fails 'an address that is not one is refused' \
+	--name awg2 --private-key "$K" --address not-an-address --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 51820
+add_fails 'two addresses on one line are refused' \
+	--name awg2 --private-key "$K" --address '10.0.0.2/32 10.0.0.3/32' \
+	--peer-key "$K" --endpoint-host 10.0.0.1 --endpoint-port 51820
+add_fails 'an obfuscation option that is not one is refused' \
+	--name awg2 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.1 --endpoint-port 51820 --awg 'network.other=1'
+check 'a refused call writes nothing' "$(uci_get network.awg2)" ''
+
+add_rc --name awg2 --private-key "$K" --address 10.9.0.2/32 --peer-key "$K" \
+	--endpoint-host vpn.test --endpoint-port 51821 --allowed-ip 0.0.0.0/0 \
+	--keepalive 25 --awg awg_jc=4 >/dev/null
+check 'a valid call creates the interface' "$(uci_get network.awg2.proto)" amneziawg
+check 'with its address' "$(uci_get network.awg2.addresses)" 10.9.0.2/32
+check 'and its peer' "$(uci_get network.awg2peer.endpoint_port)" 51821
+check 'and the keepalive' "$(uci_get network.awg2peer.persistent_keepalive)" 25
+check 'and the obfuscation option' "$(uci_get network.awg2.awg_jc)" 4
+check 'and it is marked to come up at boot' "$(uci_get network.awg2.auto)" 1
+check 'and it does not take the default route' \
+	"$(uci_get network.awg2peer.route_allowed_ips)" 0
+
+# An omitted port still means the WireGuard default.
+add_rc --name awg3 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.9 >/dev/null
+check 'an omitted port defaults to 51820' \
+	"$(uci_get network.awg3peer.endpoint_port)" 51820
+
+# ---------------------------------------------------------------------------
+printf '# apply.sh: a policy names a connection that exists\n'
+reset_all
+out=$(sh "$PKG/apply.sh" --iface awg9 --mode global 2>&1)
+check 'an unknown connection is refused' "$?" 2
+case "$out" in
+	*'no such connection'*) ok 'and the message says so' ;;
+	*) not_ok "unexpected message: $out" ;;
+esac
+sh "$PKG/apply.sh" --iface awg0 --mode bogus >/dev/null 2>&1
+check 'an unknown mode is refused' "$?" 2
+out=$(sh "$PKG/apply.sh" --iface awg0 --mode split --v4 'not a prefix' 2>&1)
+check 'a destination that is not a prefix is refused' "$?" 2
+
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' --v6 '2001:db8::/32' >/dev/null
+check 'the pasted list becomes the policy' \
+	"$(uci_get pbr.awgsplit_main.dest_addr)" '1.2.3.0/24 2001:db8::/32'
+check 'and is kept in awgsplit' "$(uci_get awgsplit.rules.dest)" 1.2.3.0/24
+check 'and the policy names the connection' "$(uci_get pbr.awgsplit_main.interface)" awg0
 
 printf '\n'
 if [ "$FAILED" = 0 ]; then

@@ -64,7 +64,7 @@ build must stay on an older UI.
 | `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the two DNS switches, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
-| `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
+| `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell); every value is checked before the first write |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
@@ -72,7 +72,7 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/set-egress.sh` | the egress order and the traffic fallback choice, without touching the split list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff |
 | `root/usr/libexec/awg-split/link.sh` | the row's Connect/Disconnect; a manual disconnect is not undone by the watchdog |
-| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; when nothing can answer them, refuse them unless `dns_fallback` is on. Endpoint names always go to the WAN |
+| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; when nothing can answer them, refuse them unless `dns_fallback` is on. Endpoint names always go to the WAN, and a restart that leaves dnsmasq dead is rolled back |
 | `root/usr/libexec/awg-split/common.sh` | what more than one helper needs: handshake health, the probe, endpoint re-resolution, runtime state and pbr's interface whitelist; sourced, never run |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
 | `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the resolver is inside the tunnel, and which tunnels the probe demoted |
@@ -104,6 +104,24 @@ takes the interface down now, and the row says "not started at boot" from then o
 UCI, so it survives a reboot either way.
 
 ![The switch in the Settings fold](screenshots/boot-switch.png)
+
+## After a sysupgrade
+
+Everything the app owns is UCI: `network` (the connections, including their
+`auto`), `awgsplit` (the split list, the egress order, the DNS switches) and the
+`dhcp`/`pbr` entries it drives. OpenWrt's backup list is `/etc/config`, and a
+package's files below it are treated as configuration, so a `sysupgrade` keeps
+them; the helpers under `/usr/libexec` come back with the package, and there is
+no second copy of the settings anywhere to lose. The watchdog's init script is
+enabled by the package's postinst (or, for a package built into the image, when
+that image installs it), so it is running again on the other side; its first
+round re-installs the policy and the resolver state from the kept configuration.
+
+What does not survive a reboot or an upgrade is the runtime state in tmpfs
+(`/var/run/awgsplit`): the manual-disconnect markers, the restart backoff and
+the probe verdicts. That is the same promise *Disconnect* makes - it is
+temporary. A `sysupgrade -n` that keeps nothing returns the app to its defaults,
+because there is nothing left to keep.
 
 ## Settings
 
@@ -185,6 +203,16 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
   leaking them, and keeps name lookups inside the tunnel instead of resolving
   them over the WAN.
+- **A resolver change that keeps dnsmasq from starting is undone.** The switch
+  tells dnsmasq to stop using the lease servers and to ask the tunnel's resolver;
+  if the daemon then fails to start, every client on the LAN loses name
+  resolution - so `dns.sh` checks it after the restart, puts the previous state
+  back, and the page shows the failure instead of a "Saved." that is not true.
+- **The scripted entry points validate too.** `add.sh` and `apply.sh` are
+  documented ways to create a connection and a policy from a script, so they do
+  not rely on the page having checked the values: a name, port, key, address or
+  destination that could not work is refused before the first write, and nothing
+  is half-created.
 
 ## If it does not connect
 
@@ -263,11 +291,15 @@ loader does (drops the `'require …'` directives, passes the dependencies in),
 so the same code the browser runs is what gets tested.
 
 The watchdog's health model has a test suite that needs neither root nor a
-router: `sh tests/run.sh`. It replaces `uci`, `ubus`, `awg`, `ping`, `nslookup`
-and the clock with fakes, then runs `failover.sh --once`, `dns.sh`, `diag.sh`
-and `link.sh` through probe hysteresis, backoff, DNS states, manual disconnects
-and a moved endpoint. CI runs both suites on every push, and parses every script
-with `busybox ash` - dash accepts a few things the router's shell does not.
+router: `sh tests/run.sh`. It replaces `uci`, `ubus`, `awg`, `ping`, `nslookup`,
+`dnsmasq` and the clock with fakes, then runs `failover.sh --once`, `dns.sh`,
+`diag.sh`, `add.sh`, `apply.sh` and `link.sh` through probe hysteresis, backoff,
+DNS states, manual disconnects and a moved endpoint. It also holds the two
+failures that would be reported as "the UI broke my internet": an argument
+`add.sh`/`apply.sh` must refuse before writing anything, and a resolver change
+that leaves dnsmasq dead and has to be rolled back. CI runs both suites on every
+push, and parses every script with `busybox ash` - dash accepts a few things the
+router's shell does not.
 
 ## Licence
 

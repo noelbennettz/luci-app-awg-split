@@ -92,6 +92,20 @@ test('dests: isAddress accepts a bare address only', () => {
 });
 
 
+test('dests: isNetwork is strict about the address and the prefix', () => {
+	assert.equal(dests.isNetwork('10.0.0.2/32'), true);
+	assert.equal(dests.isNetwork('10.0.0.2'), true);
+	assert.equal(dests.isNetwork('2001:db8::1/64'), true);
+	assert.equal(dests.isNetwork('1.2.3.4.5'), false);
+	assert.equal(dests.isNetwork('999.1.1.1'), false);
+	assert.equal(dests.isNetwork('::::::::'), false);
+	assert.equal(dests.isNetwork('10.0.0.1/33'), false);
+	assert.equal(dests.isNetwork('2001:db8::/129'), false);
+	assert.equal(dests.isNetwork('10.0.0.1/24/8'), false);
+	assert.equal(dests.isNetwork(''), false);
+});
+
+
 const CONF = [
 	'[Interface]',
 	'PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=',
@@ -147,6 +161,49 @@ test('import: an unknown section is ignored, not fatal', () => {
 	const r = awgimport.parseConf('[Extra]\nSomething = 1\n' + CONF);
 	assert.deepEqual(r.errors, []);
 	assert.ok(r.warnings.some(w => /\[Extra\]/.test(String(w.message))));
+});
+
+test('import: an address that only looks like one is refused', () => {
+	/* Each of these used to be accepted, written to uci, and then rejected by
+	 * the proto handler - a tunnel that exists and forwards nothing. */
+	for (const bad of [ '1.2.3.4.5', '999.1.1.1', '::::::::', '10.0.0.1/33', '10.0.0.1/x' ]) {
+		const r = awgimport.parseConf(CONF.replace('Address = 10.8.0.2/32',
+			'Address = ' + bad));
+		assert.deepEqual(r.addresses, [], bad);
+		assert.ok(r.errors.length > 0, bad);
+		assert.match(String(r.errors[0].message), /Address 1: /, bad);
+	}
+});
+
+test('import: a port outside 1-65535 is refused before it reaches uci', () => {
+	for (const bad of [ 'vpn.example.com:0', 'vpn.example.com:65536', 'vpn.example.com:999999' ]) {
+		const r = awgimport.parseConf(CONF.replace('Endpoint = vpn.example.com:51820',
+			'Endpoint = ' + bad));
+		assert.equal(r.peer.endpoint_port, '', bad);
+		assert.equal(r.errors.length, 1, bad);
+		assert.match(String(r.errors[0].message), /host:port/, bad);
+	}
+	const ok = awgimport.parseConf(CONF.replace('Endpoint = vpn.example.com:51820',
+		'Endpoint = vpn.example.com:65535'));
+	assert.deepEqual(ok.errors, []);
+	assert.equal(ok.peer.endpoint_port, '65535');
+});
+
+test('import: a port from the link JSON is held to the same range', () => {
+	const json = { containers: [ {
+		awg: {
+			client_priv_key: 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=',
+			server_pub_key: 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=',
+			client_ip: '10.8.0.2/32',
+			hostName: 'vpn.example.com'
+		},
+		port: 70000
+	} ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	const r = awgimport.parseAny(link);
+	assert.equal(r.errors.length, 1);
+	assert.match(String(r.errors[0].message), /host:port/);
 });
 
 test('import: parseAny routes each input to the right parser', () => {

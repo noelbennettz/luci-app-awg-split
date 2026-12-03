@@ -54,6 +54,40 @@ LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 
 log() { logger -t awgsplit "$*"; }
 
+# ---------------------------------------------------------------------------
+# Restarting the resolver is the one step that can take the whole LAN offline.
+#
+# dnsmasq is told to stop using the servers the WAN handed out (noresolv=1) and
+# to ask the tunnel's resolver instead. If it then fails to start - a forwarder
+# it cannot parse, a server list it rejects - every client behind the router
+# loses name resolution, and the page that caused it has already returned. So
+# the restart is checked, and the caller puts back what it wrote when the daemon
+# did not come back.
+#
+# "Did not come back" is only a failure when it was running before: a router
+# that uses a different resolver never had a dnsmasq to break.
+# ---------------------------------------------------------------------------
+DNSMASQ_INIT=${DNSMASQ_INIT:-/etc/init.d/dnsmasq}
+
+dnsmasq_alive() {
+	# Without pgrep there is no way to tell here; assume the daemon is fine and
+	# leave it to procd's respawn rather than reverting a change that worked.
+	command -v pgrep >/dev/null 2>&1 || return 0
+	pgrep -x dnsmasq >/dev/null 2>&1
+}
+
+restart_dnsmasq() {
+	local was=0
+	[ -x "$DNSMASQ_INIT" ] || return 0
+	dnsmasq_alive && was=1
+	"$DNSMASQ_INIT" restart >/dev/null 2>&1 || true
+	sleep 1
+	dnsmasq_alive && return 0
+	[ "$was" = 1 ] || return 0
+	log 'dnsmasq did not come back after the restart'
+	return 1
+}
+
 # Whether lookups may leave for the normal resolver when no tunnel can answer
 # them. Off by default: a resolver that quietly asks the internet because the
 # tunnel dropped is a DNS leak, and that is the one thing this option exists to
@@ -168,9 +202,10 @@ endpoint_rules() {
 # conditional and the tracked list is rebuilt from what is wanted, not from what
 # this run added: the watchdog and the page can call this at the same time, and
 # the list must converge instead of growing a duplicate per overlapping run.
-sync_endpoint_rules() {
-	local rule have wanted
-	wanted=$(endpoint_rules)
+# The wanted set is an argument so a caller dnsmasq refused can put the previous
+# set back.
+write_endpoint_rules() {
+	local rule have wanted="${1:-}"
 	for rule in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
 		uci -q del_list "$DNSMASQ.server=$rule" 2>/dev/null || true
 	done
@@ -185,6 +220,10 @@ sync_endpoint_rules() {
 	for rule in $wanted; do
 		uci add_list "awgsplit.dns.epserver=$rule"
 	done
+}
+
+sync_endpoint_rules() {
+	write_endpoint_rules "$(endpoint_rules)"
 }
 
 kern_route_ok() {
@@ -271,7 +310,9 @@ restore() {
 	uci commit awgsplit
 
 	ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	# Nothing to undo if this fails: the configuration is back where it started,
+	# so the message from restart_dnsmasq is the whole answer.
+	restart_dnsmasq || true
 	log 'name lookups are back on the WAN'
 }
 
@@ -316,7 +357,13 @@ install() {
 	uci commit network
 
 	ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	# The tunnel resolver is only useful if dnsmasq can still start with it. A
+	# daemon that did not come back would leave the router's clients without
+	# any name resolution, so the change is undone rather than kept.
+	if ! restart_dnsmasq; then
+		restore
+		return 1
+	fi
 	log "name lookups go through $iface ($servers)"
 }
 
@@ -349,7 +396,10 @@ block() {
 	drop_route_sections
 	uci commit network
 	ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	if ! restart_dnsmasq; then
+		restore
+		return 1
+	fi
 	log 'no tunnel can answer, and no fallback is set: name lookups are refused'
 }
 
@@ -372,7 +422,7 @@ apply() {
 		# lookups; fall through to the no-tunnel decision below.
 		if [ -n "$servers" ]; then
 			if ! same "$iface" "$servers"; then
-				install "$iface" "$servers"
+				install "$iface" "$servers" || return 1
 			fi
 			return 0
 		fi
@@ -399,15 +449,20 @@ apply() {
 	# another dnsmasq restart.
 	iface=$(dns_capable_egress || true)
 	if [ -n "$iface" ]; then
-		same "$iface" "$(servers_of "$iface")" || install "$iface" "$(servers_of "$iface")"
+		if ! same "$iface" "$(servers_of "$iface")"; then
+			install "$iface" "$(servers_of "$iface")" || return 1
+		fi
 		log 'no tunnel; name lookups stay inside the tunnel (no fallback)'
 		return 0
 	fi
 
 	# No connection declares a DNS server at all: answer nothing but the
 	# endpoint names the tunnels need, rather than quietly use the WAN.
-	same_blocked || block
-	return 0
+	if same_blocked; then
+		return 0
+	fi
+	block
+	return $?
 }
 
 # Refresh only the endpoint forwarders. add.sh calls this before the new
@@ -421,10 +476,37 @@ sync_endpoints_only() {
 	before=$(uci -q get awgsplit.dns.epserver 2>/dev/null || true)
 	after=$(endpoint_rules)
 	[ "$before" = "$after" ] && return 0
-	sync_endpoint_rules
+	write_endpoint_rules "$after"
 	uci commit dhcp
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	if ! restart_dnsmasq; then
+		# A forwarder rule dnsmasq cannot parse is the likely cause, and it came
+		# from this run. Put the set that worked back before returning.
+		log "dnsmasq refused the endpoint forwarder ($after); keeping: $before"
+		write_endpoint_rules "$before"
+		uci commit dhcp
+		restart_dnsmasq || true
+		return 1
+	fi
 	log "endpoint forwarders updated: $after"
+}
+
+# Set one of the two switches and converge the resolver. When the change could
+# not take - dnsmasq did not come back and apply() rolled the resolver back - the
+# option is put back too, so the switch on the page shows what the router is
+# really doing instead of a value nothing implements.
+set_option() {   # $1 = option, $2 = value
+	local prev
+	prev=$(uci -q get "awgsplit.main.$1" 2>/dev/null || true)
+	uci set "awgsplit.main.$1=$2"
+	uci commit awgsplit
+	apply && return 0
+	if [ -n "$prev" ]; then
+		uci set "awgsplit.main.$1=$prev"
+	else
+		uci -q delete "awgsplit.main.$1" 2>/dev/null || true
+	fi
+	uci commit awgsplit
+	return 1
 }
 
 case "${1:-}" in
@@ -440,11 +522,14 @@ case "${1:-}" in
 			0|1) : ;;
 			*) echo 'usage: dns.sh --set 0|1' >&2; exit 2 ;;
 		esac
-		[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+		[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit 2>/dev/null || true
 		uci -q get awgsplit.main >/dev/null 2>&1 || uci set awgsplit.main=global
-		uci set "awgsplit.main.dns_tunnel=$value"
-		uci commit awgsplit
-		apply
+		# A resolver change that killed dnsmasq was reverted above; the page
+		# shows this message instead of a "Saved." that is not true.
+		set_option dns_tunnel "$value" || {
+			echo 'dnsmasq did not come back; the resolver setting was rolled back' >&2
+			exit 1
+		}
 		echo "ok dns_tunnel=$value"
 		;;
 	--set-fallback)
@@ -453,11 +538,12 @@ case "${1:-}" in
 			0|1) : ;;
 			*) echo 'usage: dns.sh --set-fallback 0|1' >&2; exit 2 ;;
 		esac
-		[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+		[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit 2>/dev/null || true
 		uci -q get awgsplit.main >/dev/null 2>&1 || uci set awgsplit.main=global
-		uci set "awgsplit.main.dns_fallback=$value"
-		uci commit awgsplit
-		apply
+		set_option dns_fallback "$value" || {
+			echo 'dnsmasq did not come back; the resolver setting was rolled back' >&2
+			exit 1
+		}
 		echo "ok dns_fallback=$value"
 		;;
 	*)

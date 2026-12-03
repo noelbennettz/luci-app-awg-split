@@ -157,6 +157,24 @@ function isAddress(tok) {
 	return t.indexOf(':') >= 0 ? ipv6Ok(t) : ipv4Ok(t);
 }
 
+/* A single address with an optional prefix: what an [Interface] Address line may
+ * hold. Strict on purpose - this value becomes the tunnel's own address, and a
+ * typo that uci accepts but netifd cannot use is a tunnel that comes up and
+ * forwards nothing, which the page would report as "connected". */
+function isNetwork(tok) {
+	var sp = splitPrefix(String(tok || ''));
+	if (sp.addr.length === 0)
+		return false;
+	var v6 = sp.addr.indexOf(':') >= 0;
+	if (v6 ? !ipv6Ok(sp.addr) : !ipv4Ok(sp.addr))
+		return false;
+	if (sp.len === null)
+		return true;
+	if (!/^\d{1,3}$/.test(sp.len))
+		return false;
+	return +sp.len <= (v6 ? 128 : 32);
+}
+
 function summary(r) {
 	var parts = [];
 	if (r.v4.length) parts.push(_('%d IPv4').replace('%d', r.v4.length));
@@ -167,5 +185,6 @@ function summary(r) {
 return baseclass.extend({
 	parseList: parseList,
 	summary: summary,
-	isAddress: isAddress
+	isAddress: isAddress,
+	isNetwork: isNetwork
 });

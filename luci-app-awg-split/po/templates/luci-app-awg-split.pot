@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 23:42+0800\n"
+"POT-Creation-Date: 2026-12-04 00:41+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -43,12 +43,12 @@ msgstr ""
 msgid "\"$\" is not an IP address or network"
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:162
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:180
 #, javascript-format
 msgid "%d IPv4"
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:163
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js:181
 #, javascript-format
 msgid "%d IPv6"
 msgstr ""
@@ -70,111 +70,113 @@ msgid ""
 "probably truncated."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:53
-#, javascript-format
-msgid "\"%s\" is not an IP address or network"
-msgstr ""
-
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:57
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:62
 #, javascript-format
 msgid "the prefix of %s can only be 0-%d"
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:76
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:64
+#, javascript-format
+msgid "\"%s\" is not an IP address or network"
+msgstr ""
+
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:82
 #, javascript-format
 msgid "\"%s\" is not an IP address, so it cannot be used as the DNS server."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:106
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:112
 #, javascript-format
 msgid "Section [%s] is ignored; only [Interface] and [Peer] are used."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:114
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:120
 #, javascript-format
 msgid "Not \"Key = value\": %s"
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:133
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:139
 #, javascript-format
 msgid "Address %d: %s"
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:164
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:203
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:170
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:218
 #, javascript-format
 msgid "\"%s\" is not used by this router and is ignored."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:192
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:199
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:207
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:345
 #, javascript-format
 msgid "The server address must be host:port, got \"%s\""
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:208
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:223
 msgid "This line is outside a [Section] and is ignored."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:213
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:228
 msgid "The private key is missing ([Interface] PrivateKey)."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:215
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:230
 msgid "The server public key is missing ([Peer] PublicKey)."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:217
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:232
 msgid "The server address is missing ([Peer] Endpoint)."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:220
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:235
 msgid "No address in [Interface] Address; the tunnel will come up without one."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:242
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:257
 msgid ""
 "This does not decode as a vpn:// link (bad Base64 or JSON). Copy the whole "
 "link, including the part after the last \"=\"."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:249
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:264
 msgid "The link contains no connection."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:252
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:267
 #, javascript-format
 msgid "The link contains %d connections; the first one is used."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:274
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:289
 msgid ""
 "The link carries two different server keys; the one from the embedded "
 "configuration is used."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:277
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:292
 msgid ""
 "The link carries two different private keys; the one from the embedded "
 "configuration is used."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:310
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:325
 msgid "The connection has no private key."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:312
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:327
 msgid "The connection has no server public key."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:314
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:329
 msgid "The connection has no server address."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:336
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:357
 msgid "Nothing was pasted."
 msgstr ""
 
-#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:343
+#: luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js:364
 msgid ""
 "This is neither a vpn:// link nor an AmneziaWG configuration "
 "([Interface] ... [Peer] ...)."

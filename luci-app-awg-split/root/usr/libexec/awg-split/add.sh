@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 'local' is part of busybox ash, which is what OpenWrt runs
 # Create an AmneziaWG interface and its peer.
 #
 # Every value arrives as its own argv element, so nothing a user pastes is ever
@@ -10,8 +11,11 @@
 #               [--awg option=value]...
 set -e
 
+LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 # shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
-. /usr/libexec/awg-split/common.sh
+. "$LIB/common.sh"
+
+die() { echo "$*" >&2; exit 2; }
 
 NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=
 ADDRS=""; AIPS=""; AWGS=""; DNSS=""
@@ -38,10 +42,107 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-[ -n "$NAME" ] || { echo "missing --name" >&2; exit 2; }
-[ -n "$KEY" ]  || { echo "missing --private-key" >&2; exit 2; }
-[ -n "$PEER" ] || { echo "missing --peer-key" >&2; exit 2; }
-[ -n "$EHOST" ] || { echo "missing --endpoint-host" >&2; exit 2; }
+[ -n "$NAME" ] || die "missing --name"
+[ -n "$KEY" ]  || die "missing --private-key"
+[ -n "$PEER" ] || die "missing --peer-key"
+[ -n "$EHOST" ] || die "missing --endpoint-host"
+
+# ---------------------------------------------------------------------------
+# What may reach UCI.
+#
+# The page calls this with values its own parsers produced, but the script is
+# also the scripted way to create a connection, and every value below lands in
+# /etc/config. A name that is not an interface name, a port outside 1-65535 or a
+# key of the wrong length would not fail here - it would fail later, as a tunnel
+# that never comes up, and the page would have said "added". A slash or a space
+# in the endpoint host is worse: it becomes a dnsmasq forwarder, and a bad one
+# keeps dnsmasq from starting at all.
+#
+# Everything is checked before the first write, so a rejected call leaves the
+# configuration exactly as it was.
+# ---------------------------------------------------------------------------
+case "$NAME" in
+	[a-z]*) : ;;
+	*) die "invalid interface name: $NAME" ;;
+esac
+case "$NAME" in
+	*[!a-z0-9_]*) die "invalid interface name: $NAME" ;;
+esac
+
+# 44 Base64 characters: what a WireGuard/AmneziaWG key encodes to.
+check_key() {
+	case "$1" in
+		*[!A-Za-z0-9+/=]*) die "invalid $2: not Base64" ;;
+	esac
+	[ ${#1} -eq 44 ] || die "invalid $2: 44 Base64 characters expected, got ${#1}"
+}
+check_key "$KEY" private-key
+check_key "$PEER" peer-key
+if [ -n "$PSK" ]; then
+	check_key "$PSK" psk
+fi
+
+case "$EPORT" in
+	'') EPORT=51820 ;;
+	*[!0-9]*) die "invalid endpoint port: $EPORT" ;;
+esac
+if [ "$EPORT" -lt 1 ] || [ "$EPORT" -gt 65535 ]; then
+	die "invalid endpoint port: $EPORT"
+fi
+
+# A name, an IPv4 address or an IPv6 address; nothing that could be read as a
+# dnsmasq rule or a UCI path.
+case "$EHOST" in
+	*[!A-Za-z0-9._:-]*) die "invalid endpoint host: $EHOST" ;;
+esac
+
+if [ -n "$MTU" ]; then
+	case "$MTU" in
+		*[!0-9]*) die "invalid mtu: $MTU" ;;
+	esac
+fi
+if [ -n "$KEEP" ]; then
+	case "$KEEP" in
+		*[!0-9]*) die "invalid keepalive: $KEEP" ;;
+	esac
+fi
+
+# Addresses, allowed IPs and resolvers: digits, hex, dots, colons and a prefix
+# length. The UI produces CIDR; anything else here is a caller that is not the
+# UI. Globbing is off for the check, so a pasted "*" cannot turn into file names.
+check_addr() {
+	case "$1" in
+		''|*[!0-9A-Fa-f:./]*) die "invalid address: $1" ;;
+	esac
+}
+set -f
+for a in $ADDRS $AIPS $DNSS; do
+	check_addr "$a"
+done
+set +f
+# Two addresses on one line would become one UCI list member with a space in it.
+case "$ADDRS$AIPS$DNSS" in
+	*' '*|*'	'*) die "invalid address: whitespace inside an address" ;;
+esac
+
+# Obfuscation options arrive as option=value lines; the key is part of a UCI
+# path, so only the option names the protocol module has are accepted - anything
+# with a dot in it would address a different section.
+check_awg_opts() {
+	local kv
+	while IFS= read -r kv; do
+		[ -n "$kv" ] || continue
+		case "${kv%%=*}" in
+			awg_[a-z][a-z0-9_]*) : ;;
+			*) die "invalid obfuscation option: ${kv%%=*}" ;;
+		esac
+	done <<EOF
+$AWGS
+EOF
+}
+if [ -n "$AWGS" ]; then
+	check_awg_opts
+fi
 
 PEERSEC="${NAME}peer"
 
@@ -67,7 +168,8 @@ printf '%s' "$ADDRS" | while IFS= read -r a; do
 	uci add_list "network.$NAME.addresses=$a"
 done
 
-# Obfuscation parameters: option=value pairs already in UCI spelling (awg_jc=4).
+# Obfuscation parameters: option=value pairs already in UCI spelling (awg_jc=4),
+# checked before the first write above.
 printf '%s' "$AWGS" | while IFS= read -r kv; do
 	[ -n "$kv" ] || continue
 	uci set "network.$NAME.${kv%%=*}=${kv#*=}"
@@ -85,7 +187,7 @@ done
 [ -n "$(uci -q get "network.$PEERSEC.allowed_ips")" ] || \
 	uci add_list "network.$PEERSEC.allowed_ips=0.0.0.0/0"
 uci set "network.$PEERSEC.endpoint_host=$EHOST"
-uci set "network.$PEERSEC.endpoint_port=${EPORT:-51820}"
+uci set "network.$PEERSEC.endpoint_port=$EPORT"
 if [ -n "$KEEP" ]; then
 	uci set "network.$PEERSEC.persistent_keepalive=$KEEP"
 fi
@@ -102,15 +204,21 @@ sync_supported_ifaces
 
 # The DNS = line is kept with the connection it came from: it is only used while
 # this connection is the one carrying traffic, and a second paste must not
-# overwrite the first one's resolver.
+# overwrite the first one's resolver. A system whose /etc/config/awgsplit was
+# removed by hand still gets its tunnel - the DNS line is an extra, and losing
+# it must not turn a created connection into an error.
 uci -q delete "awgsplit.dns_$NAME" 2>/dev/null || true
 if [ -n "$DNSS" ]; then
-	[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
-	uci set "awgsplit.dns_$NAME=dns"
-	printf '%s' "$DNSS" | while IFS= read -r d; do
-		[ -n "$d" ] || continue
-		uci add_list "awgsplit.dns_$NAME.server=$d"
-	done
+	[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit 2>/dev/null || true
+	if [ -f /etc/config/awgsplit ]; then
+		uci set "awgsplit.dns_$NAME=dns"
+		printf '%s' "$DNSS" | while IFS= read -r d; do
+			[ -n "$d" ] || continue
+			uci add_list "awgsplit.dns_$NAME.server=$d"
+		done
+	else
+		echo "warning: /etc/config/awgsplit is missing; $NAME has no resolver of its own" >&2
+	fi
 fi
 uci commit awgsplit
 
@@ -126,6 +234,6 @@ sleep 1
 # While lookups are tunnelled, dnsmasq cannot resolve this connection's endpoint
 # name until it has a forwarder to the WAN, and the ifup below would fail. Add it
 # first; dns.sh does nothing when no tunnel resolver is installed.
-/usr/libexec/awg-split/dns.sh --sync-endpoints >/dev/null 2>&1 || true
+"$LIB/dns.sh" --sync-endpoints >/dev/null 2>&1 || true
 ifup "$NAME" >/dev/null 2>&1 || true
 echo "ok $NAME"

@@ -20,7 +20,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$VIA" ] || { echo "missing --via" >&2; exit 2; }
-[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit 2>/dev/null || true
 
 if [ -n "$FAILOPEN" ]; then
 	uci set awgsplit.main.fail_open="$FAILOPEN"

@@ -1,0 +1,3 @@
+#!/bin/sh
+# pgrep -x dnsmasq: the tests decide with $STATE/dnsmasq.alive (default: alive).
+[ "$(cat "${STATE:?}/dnsmasq.alive" 2>/dev/null || echo 1)" = 1 ]

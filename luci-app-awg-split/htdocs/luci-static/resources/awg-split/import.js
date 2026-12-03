@@ -46,16 +46,22 @@ function bytesOfKey(value, line, field, errors) {
 	}
 }
 
-/* 10.0.0.1/24 or 2606:4700::/32; a bare address is accepted as a /32 or /128. */
+/* 10.0.0.1/24 or 2606:4700::/32; a bare address is accepted as a /32 or /128.
+ * The address itself is judged by dests.isNetwork, which is the same check the
+ * split list uses - a value this pass does not accept would otherwise reach uci,
+ * be rejected by the proto handler, and leave a tunnel that never gets an
+ * address while the page says "added". */
 function cidrProblem(value) {
-	var m = value.match(/^([0-9A-Fa-f:.]+)(?:\/(\d{1,3}))?$/);
-	if (!m)
-		return _('"%s" is not an IP address or network').format(value);
-	var v6 = m[1].indexOf(':') >= 0;
-	var max = v6 ? 128 : 32;
-	if (m[2] !== undefined && parseInt(m[2], 10) > max)
-		return _('the prefix of %s can only be 0-%d').format(value, max);
-	return null;
+	if (dests.isNetwork(value))
+		return null;
+	var slash = value.lastIndexOf('/');
+	if (slash > 0) {
+		var len = value.slice(slash + 1);
+		var max = value.indexOf(':') >= 0 ? 128 : 32;
+		if (/^\d{1,3}$/.test(len) && parseInt(len, 10) > max)
+			return _('the prefix of %s can only be 0-%d').format(value, max);
+	}
+	return _('"%s" is not an IP address or network').format(value);
 }
 
 
@@ -185,7 +191,16 @@ function parseConf(text) {
 				         value.match(/^([0-9A-Za-z._-]+):(\d+)$/);
 				if (ep) {
 					result.peer.endpoint_host = ep[1];
-					result.peer.endpoint_port = ep[2];
+					/* A port outside the range is not something netifd can
+					 * use; the address is kept so the message can quote it,
+					 * the port is left empty and the paste is held back. */
+					if (+ep[2] < 1 || +ep[2] > 65535) {
+						result.errors.push({ line: lineNo,
+							message: _('The server address must be host:port, got "%s"').format(value) });
+					}
+					else {
+						result.peer.endpoint_port = ep[2];
+					}
 				}
 				else {
 					result.errors.push({ line: lineNo,
@@ -323,6 +338,12 @@ function parseVpnLink(text) {
 	// The embedded-conf path already checked its DNS line; the JSON-only path
 	// carries the same input and is held to the same rule.
 	checkDns(result);
+	/* A port that came from the link's JSON never went through the conf parser;
+	 * the same range applies. */
+	if (result.peer.endpoint_port !== '' &&
+		(+result.peer.endpoint_port < 1 || +result.peer.endpoint_port > 65535))
+		result.errors.push({ message: _('The server address must be host:port, got "%s"')
+			.format(result.peer.endpoint_host + ':' + result.peer.endpoint_port) });
 	// The JSON-only result was built around this array, so its warnings are
 	// already in place; concatenating again would list every one of them twice.
 	if (result.warnings !== warnings)
