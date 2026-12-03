@@ -31,9 +31,6 @@ active theme, so it looks native in all of them. The same page in three:
 | --- | --- | --- |
 | ![bootstrap dark](screenshots/theme-dark.png) | ![material](screenshots/theme-material.png) | ![openwrt-2020](screenshots/theme-openwrt2020.png) |
 
-The images show an earlier layout (before the page was split into three blocks);
-what the page renders now is what the text below describes.
-
 ## Using it in a build
 
 ```
