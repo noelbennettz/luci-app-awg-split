@@ -137,6 +137,9 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   that page stages changes and can delete the connection this page routes.
 - Removing a connection keeps the split list; it is the part a user retyped
   from somewhere and a new tunnel can reuse it in one Apply.
+- Remove lives at the bottom of *Settings* and stays disabled while the tunnel
+  is up, so a live connection cannot be deleted by one stray click on the row;
+  the note under it says to disconnect first.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
   leaking them, and keeps name lookups inside the tunnel instead of resolving
   them over the WAN.

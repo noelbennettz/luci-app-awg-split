@@ -68,6 +68,11 @@ var STYLE = [
 	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
 	'.awg-details{margin-top:8px;padding-top:8px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
 	'.awg-advanced{margin-top:10px;padding-top:10px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-danger{margin-top:14px;padding-top:12px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-danger-note{margin-top:6px;opacity:.75;font-size:.9em}',
+	'.awg-empty{padding:16px 0 8px;text-align:center}',
+	'.awg-empty h4{margin:0 0 6px;font-size:1.05em}',
+	'.awg-empty p{opacity:.75;margin:0}',
 	'.awg-advanced .cbi-button+.cbi-button{margin-left:6px}',
 	'.awg-rename{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}',
 	'.awg-rename input{flex:1 1 12em;min-width:8em}',
@@ -211,8 +216,8 @@ return view.extend({
 		this.facts = {};
 		this.openDetails = {};
 		var list = E('div', { 'id': 'awg-tunnels' }, []);
-		var empty = E('div', { 'id': 'awg-empty' }, [
-			E('h3', {}, [ _('No connection yet') ]),
+		var empty = E('div', { 'id': 'awg-empty', 'class': 'awg-empty' }, [
+			E('h4', {}, [ _('No connection yet') ]),
 			E('p', {}, [ _('Paste your vpn:// link below and press Add. Copy it from AmneziaVPN with "Share" - no other setting is needed.') ])
 		]);
 		var paste = this.renderPaste();
@@ -257,15 +262,15 @@ return view.extend({
 	refresh: function (force) {
 		var self = this;
 
-		/* The rows are rebuilt every 5 seconds, which would replace a text
-		 * input under the user's fingers (the display name in Settings). While
-		 * a text field in a details panel has focus, leave the rows alone; the
-		 * next poll after blur picks up the new values. A change that came from
-		 * this page (the name was just saved) passes force, because there is
-		 * nothing left to protect and the row has to show the new name. */
+		/* The rows are rebuilt every 5 seconds, which would replace whatever
+		 * the user is interacting with inside an open Settings fold (the
+		 * display-name field, the boot switch, the Remove button). While focus
+		 * is anywhere in a fold, leave the rows alone; the next poll after the
+		 * focus moves picks up the new values. A change that came from this
+		 * page (a name was just saved) passes force, because there is nothing
+		 * left to protect and the row has to show the new name. */
 		var ae = document.activeElement;
-		if (!force && ae && ae.tagName === 'INPUT' && ae.type === 'text' &&
-			ae.closest && ae.closest('.awg-details'))
+		if (!force && ae && ae.closest && ae.closest('.awg-details'))
 			return Promise.resolve();
 
 		return callDump().catch(function () { return { interface: [] }; })
@@ -362,11 +367,6 @@ return view.extend({
 		 * tunnel it is one more button for no reason. */
 		var showDiag = !(up && age >= 0);
 
-		var btnRemove = E('button', {
-			'class': 'cbi-button cbi-button-remove'
-		}, [ _('Remove') ]);
-		btnRemove.addEventListener('click', function () { self.remove(name); });
-
 		return E('div', { 'class': 'awg-row' }, [
 			E('div', { 'class': 'awg-row-head' }, [
 				E('span', { 'class': 'awg-dot ' + dotClass }, [ '\u25cf' ]),
@@ -381,7 +381,7 @@ return view.extend({
 				])
 			]),
 			E('div', { 'class': 'awg-row-actions' }, [
-				btnConnect, btnDetails, showDiag ? btnDiag : '', btnRemove
+				btnConnect, btnDetails, showDiag ? btnDiag : ''
 			]),
 			E('div', { 'class': 'awg-details', 'id': 'awg-details-' + name,
 				'style': 'display:none' })
@@ -1416,6 +1416,26 @@ return view.extend({
 				_('Off means the tunnel stays down after a reboot until you press Connect.')
 			])
 		]));
+
+		/* Removing is a destructive action, so it lives at the bottom of the
+		 * fold rather than next to Connect on the row (WG Tunnel keeps delete
+		 * one level in for the same reason). While the interface is up it is
+		 * disabled: the tunnel has to be taken down first, and the note says
+		 * so instead of leaving a dead button unexplained. */
+		var st = dumpOf(this.dump, name);
+		var isUp = !!(st && st.up);
+		var btnRemove = E('button', {
+			'class': 'cbi-button cbi-button-remove',
+			'title': isUp ? _('Disconnect this connection before removing it.') : _('Remove')
+		}, [ _('Remove') ]);
+		btnRemove.disabled = isUp;
+		btnRemove.addEventListener('click', function () { self.remove(name); });
+		box.appendChild(E('div', { 'class': 'awg-danger' }, [
+			btnRemove,
+			isUp ? E('div', { 'class': 'awg-danger-note' }, [
+				_('Disconnect this connection before removing it.')
+			]) : ''
+		]));
 		box.style.display = '';
 		this.openDetails[name] = true;
 	},
@@ -1526,6 +1546,16 @@ return view.extend({
 
 	remove: function (name) {
 		var self = this;
+		var st = dumpOf(this.dump, name);
+		if (st && st.up) {
+			/* The fold button is disabled while the interface is up; this
+			 * catches a click on a view that was rendered a second earlier. */
+			ui.addNotification(null, E('p', {}, [
+				_('Disconnect this connection before removing it.')
+			]), 'warning');
+			return self.reload(true);
+		}
+
 		var text = _('Remove %s? The interface, its keys and its peer are deleted, and the tunnel stops. The split list is kept.')
 			.format(name);
 
