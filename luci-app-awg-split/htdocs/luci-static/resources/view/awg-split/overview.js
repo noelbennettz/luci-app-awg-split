@@ -155,6 +155,16 @@ function humanBytes(n) {
 	return (n / 1073741824).toFixed(2) + ' GB';
 }
 
+/* The same staleness rule the watchdog and the Failover note use: an old
+ * handshake is not a working tunnel, however long the interface stays up. */
+function staleLimit() {
+	var interval = parseInt(uci.get('awgsplit', 'main', 'probe_interval'), 10) || 30;
+	var limit = parseInt(uci.get('awgsplit', 'main', 'probe_stale'), 10) || 180;
+	if (limit < interval * 3)
+		limit = interval * 3;
+	return limit;
+}
+
 function maskKey(k) {
 	/* Never render part of a key: a screenshot of this page is exactly the kind
 	 * of thing that ends up in a bug report. */
@@ -328,6 +338,7 @@ return view.extend({
 		var age = f.handshake > 0 ? now - f.handshake : -1;
 
 		var state, dotClass;
+		var fresh = up && age >= 0 && age < staleLimit();
 		if (!up) {
 			dotClass = 'awg-dot-down';
 			state = _('Not connected');
@@ -337,6 +348,14 @@ return view.extend({
 			/* "Connecting…" for ten minutes is not information. After a minute
 			 * without a handshake, say what is actually true. */
 			state = (st && st.uptime > 60) ? _('No reply from the server yet') : _('Connecting…');
+		}
+		else if (!fresh) {
+			/* The interface can stay up with an old handshake. The Failover
+			 * section already calls that "not answered recently"; the row must
+			 * not keep a green dot and "Connected" next to it. */
+			dotClass = 'awg-dot-wait';
+			state = _('No reply from the server recently') + ' · ' +
+				_('last success %s').format(humanAge(age));
 		}
 		else {
 			dotClass = 'awg-dot-up';
@@ -365,7 +384,7 @@ return view.extend({
 		btnDiag.addEventListener('click', function () { self.diagnose(name); });
 		/* Only offer the diagnosis while something looks wrong; on a working
 		 * tunnel it is one more button for no reason. */
-		var showDiag = !(up && age >= 0);
+		var showDiag = !fresh;
 
 		return E('div', { 'class': 'awg-row' }, [
 			E('div', { 'class': 'awg-row-head' }, [
@@ -909,10 +928,7 @@ return view.extend({
 		/* "Currently using" must mean a tunnel with a fresh handshake, not just
 		 * a name written into the policy. The watchdog uses the same signal. */
 		var now = Math.floor(Date.now() / 1000);
-		var interval = parseInt(uci.get('awgsplit', 'main', 'probe_interval'), 10) || 30;
-		var limit = parseInt(uci.get('awgsplit', 'main', 'probe_stale'), 10) || 180;
-		if (limit < interval * 3)
-			limit = interval * 3;
+		var limit = staleLimit();
 		var healthy = activeList.filter(function (n) {
 			var st = dumpOf(self.dump, n);
 			var f = self.facts[n] || {};
