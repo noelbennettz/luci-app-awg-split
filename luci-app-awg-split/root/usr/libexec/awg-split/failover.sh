@@ -16,8 +16,9 @@
 #     fail_open=0 keeps the policy enabled pointing at a dead tunnel, so the
 #     listed destinations are dropped instead of leaking
 #   - pbr is reloaded only when the chosen state actually changes
-#   - DNS follows the tunnel that ends up carrying traffic, and goes back to the
-#     WAN when none does (see dns.sh), whichever way fail-open is set
+#   - DNS follows the tunnel that ends up carrying traffic. When none does,
+#     dns.sh keeps it inside the tunnel unless fail_open=1 asked traffic (and
+#     therefore lookups) to use the WAN instead
 set -u
 
 POLICY=awgsplit_main

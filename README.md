@@ -3,9 +3,11 @@
 One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf`, press
 Add, and the tunnel is created and brought up. The first connection starts in
 all-traffic mode, so the VPN works without a second step; later connections join
-the egress order. Split routing (IPv4/IPv6 by address), failover and whether the
-router's own name lookups go through the tunnel live on the same page, with a
-diagnosis button for when it does not connect.
+the egress order. The page is three blocks: **Connections** (paste, state,
+settings), **Split routing** (IPv4/IPv6 by address), and **Failover** (egress
+order, the fallback choice, and whether the router's own name lookups go through
+the tunnel). A diagnosis button sits on every connection row for when it does
+not connect.
 
 This repository is an OpenWrt **feed**: the package sits in `luci-app-awg-split/`,
 so a firmware build adds it with one `src-git` line instead of vendoring the
@@ -55,7 +57,7 @@ build must stay on an older UI.
 
 | Part | What it does |
 | --- | --- |
-| `htdocs/.../view/awg-split/overview.js` | the single page: connection list, paste box, split routing, DNS switch, egress order, diagnosis |
+| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the DNS switch, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
@@ -64,7 +66,7 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: first tunnel with a fresh handshake wins |
-| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic, or leave them on the WAN |
+| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; with no tunnel, follow the failover choice instead of falling back on its own |
 | `root/usr/libexec/awg-split/common.sh` | what more than one helper needs: handshake health and pbr's interface whitelist; sourced, never run |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
 | `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, and whether the resolver is inside the tunnel |
@@ -104,12 +106,12 @@ script can drive them too.
 | `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
 | `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
 | `awgsplit.main.recover_after` | `60` | minimum seconds between two switches, so a flapping server cannot trigger a reload every round |
-| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic; off means the normal resolver |
+| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic; with no working tunnel, lookups return to the normal resolver only when `fail_open=1` — otherwise they fail rather than leak |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
 | `awgsplit.rules.via` | — | egress order; the first tunnel with a fresh handshake wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
-| `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when no tunnel works |
+| `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when the switch is off, when no connection exists, or when fail-open returns lookups to the WAN |
 
 The interfaces themselves stay in `/etc/config/network` with the protocol's own
 `awg_*` options; the page does not keep a second copy of them.
@@ -126,8 +128,9 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   first working connection in the egress order carries it.
 - The `DNS =` line of a pasted file is kept and used by one global switch, on by
   default: lookups go to that server through the connection that carries
-  traffic. When no tunnel works the resolver goes back to the WAN, because a
-  router that cannot resolve names is down for all of its traffic.
+  traffic. When no tunnel works, lookups do what the failover choice says the
+  traffic does — back to the WAN with the fallback on, nowhere with it off. A
+  DNS leak is still a leak, so the resolver does not decide this on its own.
 - Address-only routing: the list is what routes, not a DNS lookup, so nothing
   depends on which resolver a client uses.
 - The one hand-off to the standard interface page is explained first, because
@@ -135,7 +138,8 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 - Removing a connection keeps the split list; it is the part a user retyped
   from somewhere and a new tunnel can reuse it in one Apply.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
-  leaking them.
+  leaking them, and keeps name lookups inside the tunnel instead of resolving
+  them over the WAN.
 
 ## If it does not connect
 
@@ -174,6 +178,10 @@ Resolve the name and paste the address instead.
   there is no resolver per destination. A connection whose file had no `DNS =`
   line cannot carry them, and the page says so instead of silently keeping the
   old resolver.
+- **Fail-closed DNS stops name resolution.** With the fallback off (the
+  default), a router whose tunnels are all down cannot resolve names either —
+  that is the leak-free choice, not a bug. Turn the fallback on if the internet
+  must stay usable through an outage; the page states which one is in effect.
 - **Existing connections are not flushed.** After a switch, sessions already in
   conntrack keep pointing at the old tunnel until they expire.
 

@@ -29,7 +29,16 @@ var callDump = rpc.declare({ object: 'network.interface', method: 'dump' });
  * its own palette looks wrong in every theme except the one it was written
  * against, and this page is meant to be dropped into any of them. */
 var STYLE = [
-	'.awg-row{padding:10px 0;border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	/* Three blocks - connections, split routing, failover - each a card. Only
+	 * spacing, borders and radii are set; every colour comes from the theme so
+	 * the page keeps looking native in bootstrap, material and 2020. */
+	'.awg-card{padding:14px 16px;margin:0 0 18px;border:1px solid var(--border-color-low,rgba(128,128,128,.22));border-radius:var(--border-radius,10px);box-shadow:0 1px 2px rgba(0,0,0,.05)}',
+	'.awg-card>h3{margin:0 0 10px;font-size:1.12em;line-height:1.3}',
+	'.awg-card>.cbi-map-descr{margin:-4px 0 10px;opacity:.8}',
+	'.awg-subhead{margin:18px 0 8px;padding-top:14px;border-top:1px solid var(--border-color-low,rgba(128,128,128,.22));font-weight:bold}',
+	'.awg-row{padding:12px 0;border-bottom:1px solid var(--border-color-low,rgba(128,128,128,.25))}',
+	'.awg-row:first-child{padding-top:2px}',
+	'.awg-row:last-child{padding-bottom:2px;border-bottom:0}',
 	'.awg-row-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
 	'.awg-dot{font-size:15px;line-height:1}',
 	'.awg-dot-up{color:var(--success-color-high,#2e7d32)}',
@@ -39,6 +48,7 @@ var STYLE = [
 	'.awg-traffic{opacity:.6;font-variant-numeric:tabular-nums;font-size:.9em}',
 	'.awg-row-actions{margin-top:8px;display:flex;gap:6px;flex-wrap:wrap}',
 	'.awg-paste{width:100%;box-sizing:border-box;min-height:0;font-family:var(--font-mono,monospace);font-size:.9em}',
+	'.awg-paste-wrap{margin-top:14px}',
 	'.awg-paste-actions{margin-top:6px}',
 	'.awg-modes{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}',
 	'.awg-mode{display:flex;align-items:center;gap:6px;cursor:pointer}',
@@ -48,10 +58,11 @@ var STYLE = [
 	'.awg-route-note{margin-top:4px}',
 	'.awg-via-label{margin-top:10px}',
 	'.awg-via{margin:4px 0}',
-	'.awg-via-row{display:flex;align-items:center;gap:8px;margin:2px 0}',
+	'.awg-via-row{display:flex;align-items:center;gap:8px;margin:6px 0;padding:6px 10px;border:1px solid var(--border-color-low,rgba(128,128,128,.22));border-radius:8px}',
 	'.awg-via-index{opacity:.55;min-width:1.6em}',
 	'.awg-via-btn{padding:2px 8px;line-height:1}',
 	'.awg-failopen{margin-top:10px}',
+	'.awg-note{padding:8px 12px;border-left:3px solid var(--border-color-low,rgba(128,128,128,.4));font-size:.92em}',
 	'.awg-error{color:var(--error-color-high,#c62828);margin-top:4px}',
 	'.awg-warning{color:var(--warn-color-high,#ef6c00);margin-top:4px}',
 	'.awg-ok{color:var(--success-color-high,#2e7d32);margin-top:4px}',
@@ -67,7 +78,7 @@ var STYLE = [
 	'.awg-detail-label{opacity:.7;min-width:8em}',
 	'.awg-diag-heading{font-weight:bold;font-size:1.1em;margin:0 0 6px}',
 	'.awg-diag-raw{white-space:pre-wrap;font-size:.85em;max-height:40vh;overflow:auto}',
-	'@media(max-width:480px){.awg-row-actions .cbi-button{flex:1 1 45%}}',
+	'@media(max-width:480px){.awg-card{padding:10px 12px}.awg-row-actions .cbi-button{flex:1 1 45%}}',
 	'@media(max-width:600px){.awg-row-actions .cbi-button{min-height:44px}.awg-via-btn{min-width:44px;min-height:44px;padding:0}}'
 ].join('');
 
@@ -200,14 +211,26 @@ return view.extend({
 		this.facts = {};
 		this.openDetails = {};
 		var list = E('div', { 'id': 'awg-tunnels' }, []);
-		var empty = E('div', { 'class': 'cbi-section', 'id': 'awg-empty' }, [
+		var empty = E('div', { 'id': 'awg-empty' }, [
 			E('h3', {}, [ _('No connection yet') ]),
 			E('p', {}, [ _('Paste your vpn:// link below and press Add. Copy it from AmneziaVPN with "Share" - no other setting is needed.') ])
 		]);
 		var paste = this.renderPaste();
 		var split = this.renderSplit();
+		/* DNS is not a block of its own: what the resolver does is a direct
+		 * consequence of the failover choice, so the switch sits inside that
+		 * card and the page keeps three blocks: connections, split, failover. */
 		var dns = this.renderDns();
-		var failover = this.renderFailover();
+		var failover = this.renderFailover(dns);
+
+		/* The connection list and the paste box are one block: a tunnel is
+		 * added, inspected and removed in the same place. */
+		var connections = E('div', { 'class': 'cbi-section awg-card' }, [
+			E('h3', {}, [ _('Connections') ]),
+			empty,
+			list,
+			paste
+		]);
 
 		var root = E('div', { 'class': 'cbi-map' }, [
 			E('style', {}, [ STYLE ]),
@@ -215,11 +238,8 @@ return view.extend({
 			E('div', { 'class': 'cbi-map-descr' }, [
 				_('One page for the connection, what goes through it, and what happens when it drops.')
 			]),
-			list,
-			empty,
-			paste,
+			connections,
 			split,
-			dns,
 			failover
 		]);
 
@@ -408,7 +428,7 @@ return view.extend({
 			}
 		});
 
-		return E('div', { 'class': 'cbi-section' }, [
+		return E('div', { 'class': 'awg-paste-wrap' }, [
 			this.pasteToggle,
 			this.pasteBody
 		]);
@@ -600,7 +620,7 @@ return view.extend({
 		this.previewDest();
 		this.refreshStatus();
 
-		return E('div', { 'class': 'cbi-section' }, [
+		return E('div', { 'class': 'cbi-section awg-card' }, [
 			E('h3', {}, [ _('Split routing') ]),
 			E('div', { 'class': 'awg-route-note' }, [
 				_('Only this list decides what uses the VPN. AllowedIPs in the pasted file does not; the first working connection in Egress order carries it.')
@@ -624,9 +644,14 @@ return view.extend({
 	 * traffic. One switch, on by default, because a VPN that still answers name
 	 * queries on the WAN leaks more than the traffic it was meant to protect.
 	 *
+	 * When no connection works the resolver does exactly what the failover
+	 * choice says the traffic does: with the fallback on it returns to the WAN,
+	 * with the fallback off it stays where it is and lookups fail rather than
+	 * leak. The switch lives in the failover card for that reason.
+	 *
 	 * What it cannot do is said on screen rather than left to be discovered: a
-	 * file without a DNS line, or no working tunnel, both mean the normal
-	 * resolver, and the note under the box names the one that applies. */
+	 * file without a DNS line, or no working tunnel, and the note under the box
+	 * names the one that applies. */
 	renderDns: function () {
 		var self = this;
 		var saved = uci.get('awgsplit', 'main', 'dns_tunnel');
@@ -635,7 +660,7 @@ return view.extend({
 		/* A missing option is an install from before this switch existed,
 		 * which had no DNS handling at all; the intended state is on. */
 		this.dnsBox.checked = !(saved === '0');
-		this.dnsState = E('div', { 'class': 'awg-route-note' });
+		this.dnsState = E('div', { 'class': 'awg-route-note', 'id': 'awg-dns-state' });
 		this.dnsSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.dnsBox.addEventListener('change', function () {
 			self.dnsSaved.textContent = '';
@@ -644,12 +669,12 @@ return view.extend({
 
 		this.updateDnsState();
 
-		return E('div', { 'class': 'cbi-section' }, [
-			E('h3', {}, [ _('DNS') ]),
+		return E('div', { 'class': 'awg-dns' }, [
+			E('div', { 'class': 'awg-subhead' }, [ _('DNS') ]),
 			E('label', { 'class': 'awg-mode' }, [ this.dnsBox, ' ',
 				_('Send name lookups through the VPN') ]),
 			E('div', { 'class': 'awg-route-note' }, [
-				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When no connection works, the router goes back to the normal resolver so the internet stays usable.')
+				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When none works they follow the failover choice above: with the fallback on they use the normal resolver, with it off they are not sent over the internet.')
 			]),
 			this.dnsState,
 			E('div', { 'class': 'awg-summary' }, [ this.dnsSaved ])
@@ -658,7 +683,9 @@ return view.extend({
 
 	/* One sentence, and only what can be checked: status.sh reports whether the
 	 * resolver is really pointed into the tunnel right now, not what the
-	 * option says. */
+	 * option says. With no working connection the sentence mirrors the failover
+	 * choice, because that is what dns.sh now does: only a fail-open router
+	 * takes lookups back to the WAN. */
 	updateDnsState: function () {
 		if (!this.dnsState || !this.dnsBox)
 			return;
@@ -666,6 +693,7 @@ return view.extend({
 		/* dns.sh records which connection carries the lookups. */
 		var name = uci.get('awgsplit', 'dns', 'iface');
 		var label = name ? (labelOf(name) || name) : '';
+		var failOpen = uci.get('awgsplit', 'main', 'fail_open') === '1';
 		var text;
 
 		if (!this.dnsBox.checked)
@@ -674,12 +702,25 @@ return view.extend({
 			text = _('Name lookups are going through %s.').format(label);
 		else if (active)
 			text = _('Name lookups are going through the VPN.');
-		else if (!this.carrierHasDns())
+		else if (!this.anyHasDns())
 			text = _('This connection has no DNS server in its file, so lookups use the normal connection.');
-		else
+		else if (failOpen)
 			text = _('No connection is carrying traffic, so lookups use the normal connection.');
+		else if (!this.carrierHasDns())
+			text = _('This connection has no DNS server in its file; name lookups are not sent over the internet.');
+		else
+			text = _('No connection is carrying traffic; name lookups are not sent over the internet.');
 
 		this.dnsState.textContent = text;
+	},
+
+	/* Some connection on the page has a DNS server to offer. When none does,
+	 * there is nothing to keep inside a tunnel and the normal resolver is the
+	 * only possible answer, even with the fallback off. */
+	anyHasDns: function () {
+		return awgIfaces().some(function (s) {
+			return !!uci.get('awgsplit', 'dns_' + s['.name'], 'server');
+		});
 	},
 
 	/* The DNS line that matters is the one on the connection carrying traffic;
@@ -733,11 +774,12 @@ return view.extend({
 		return self.reload().then(function () { return self.refreshStatus(); });
 	},
 
-	/* Failover is its own section: the egress order and the fail-open choice are
-	 * about what happens when a tunnel dies, which is a different question from
-	 * what goes through it. Changes apply on their own (debounced below), so a
-	 * reordered list cannot be lost by leaving the page without pressing Apply. */
-	renderFailover: function () {
+	/* Failover is its own card: the egress order, the fail-open choice and the
+	 * DNS switch are all about what happens when a tunnel dies, which is a
+	 * different question from what goes through it. Changes apply on their own
+	 * (debounced below), so a reordered list cannot be lost by leaving the page
+	 * without pressing Apply. */
+	renderFailover: function (dns) {
 		var self = this;
 
 		this.viaOrder = this.viaFromUci();
@@ -747,7 +789,7 @@ return view.extend({
 		this.failOpen = E('input', { 'type': 'checkbox' });
 		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
-		this.failoverNote = E('div', { 'class': 'awg-route-note' });
+		this.failoverNote = E('div', { 'class': 'awg-route-note awg-note' });
 		this.failoverSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.failOpen.addEventListener('change', function () {
 			self.failoverSaved.textContent = '';
@@ -756,7 +798,7 @@ return view.extend({
 
 		this.updateFailoverNote();
 
-		return E('div', { 'class': 'cbi-section' }, [
+		return E('div', { 'class': 'cbi-section awg-card' }, [
 			E('h3', {}, [ _('Failover') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
 				_('Which connection carries the traffic, and what happens when none of them work.')
@@ -766,7 +808,8 @@ return view.extend({
 			this.viaBox,
 			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
 				_('If every connection fails, let traffic use the normal internet connection (not recommended)') ]),
-			E('div', { 'class': 'awg-summary' }, [ this.failoverSaved ])
+			E('div', { 'class': 'awg-summary' }, [ this.failoverSaved ]),
+			dns
 		]);
 	},
 
@@ -803,6 +846,9 @@ return view.extend({
 					_('the helper exited with code %d').format(res.code));
 			return self.reload();
 		}).then(function () {
+			/* The DNS sentence depends on fail-open: turning the fallback on
+			 * is what lets lookups return to the WAN when no tunnel works. */
+			self.updateDnsState();
 			self.failoverSaved.textContent = _('Saved.');
 			setTimeout(function () {
 				if (self.failoverSaved)
@@ -821,6 +867,10 @@ return view.extend({
 		var self = this;
 		if (!this.failoverNote)
 			return;
+
+		/* The DNS sentence below the switch mirrors fail-open, so it is
+		 * refreshed on the same poll as this note. */
+		this.updateDnsState();
 
 		var active = uci.get('pbr', 'awgsplit_main', 'interface');
 		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');

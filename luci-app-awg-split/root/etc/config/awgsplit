@@ -5,7 +5,9 @@ config global 'main'
 	option iface ''
 	# Send the router's own name lookups through the tunnel. On by default: a
 	# VPN that still resolves names on the WAN leaks more than the traffic it
-	# was meant to protect. dns.sh turns it off by itself when no tunnel works.
+	# was meant to protect. When no tunnel works, lookups follow fail_open:
+	# off (the default) keeps them inside the tunnel and lets them fail rather
+	# than leak; on returns them to the WAN with the traffic.
 	option dns_tunnel '1'
 
 config rule 'rules'

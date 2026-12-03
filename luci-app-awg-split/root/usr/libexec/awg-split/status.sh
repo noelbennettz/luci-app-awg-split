@@ -8,8 +8,11 @@
 # last run had errors. Both are consulted, so the page can avoid claiming that
 # destinations are routed when they are not.
 #
-# Output: {"running":0|1,"rules":N,"applied":0|1}
+# Output: {"running":0|1,"rules":N,"applied":0|1,"dns":0|1}
 set -u
+
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
+. /usr/libexec/awg-split/common.sh
 
 running=0
 /etc/init.d/pbr status >/dev/null 2>&1 && running=1
@@ -46,12 +49,16 @@ fi
 
 # Are the router's own name lookups going through the tunnel right now? Both
 # halves have to be in place: a resolver server installed on dnsmasq, and a
-# kernel route to it via the connection dns.sh picked.
+# kernel route to it via the connection dns.sh picked. The connection also has
+# to be healthy: with the route still in place but no handshake, lookups time
+# out, and claiming they are "going through" would be the same kind of lie as
+# claiming traffic is routed when pbr never applied the policy.
 dns=0
 dns_iface=$(uci -q get awgsplit.dns.iface 2>/dev/null || true)
 dns_server=$(uci -q get awgsplit.dns.server 2>/dev/null | awk '{print $1}')
 if [ -n "$dns_iface" ] && [ -n "$dns_server" ] && \
 	[ "$(uci -q get dhcp.@dnsmasq[0].noresolv 2>/dev/null || true)" = '1' ] && \
+	healthy "$dns_iface" && \
 	ip route get "$dns_server" 2>/dev/null | grep -q "dev $dns_iface"; then
 	dns=1
 fi
