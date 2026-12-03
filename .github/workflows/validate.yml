@@ -7,8 +7,10 @@
 # Four quick gates, all of them things that would otherwise only fail two hours
 # into a firmware build:
 #
-#   shellcheck  every helper script, the procd init script and the test suite
-#   tests       the watchdog's health model, and the two page parsers
+#   tests       the helper scripts through their fake-command harness, the page
+#               parsers through node --test, and every script parsed by the ash
+#               that OpenWrt actually runs
+#   shellcheck  every script, in both the POSIX and the busybox dialect
 #   msgfmt      all six translations compile, keep their format strings and
 #               have no string left in English
 #   node --check the three LuCI modules parse
@@ -32,6 +34,52 @@ permissions:
   contents: read
 
 jobs:
+  # The suites that decide whether the helpers do what the page promises. They
+  # need no router, no root and no kernel module - see tests/run.sh.
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+    - name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install the tools
+      env:
+        DEBIAN_FRONTEND: noninteractive
+      run: |
+        sudo apt-get -qq update
+        sudo apt-get -qq install -y busybox-static
+
+    - name: Helper tests
+      run: |
+        sh tests/run.sh
+
+    - name: LuCI modules parse
+      run: |
+        node --check luci-app-awg-split/htdocs/luci-static/resources/awg-split/dests.js
+        node --check luci-app-awg-split/htdocs/luci-static/resources/awg-split/import.js
+        node --check luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js
+
+    - name: Parser tests
+      run: |
+        node --test tests/js/parsers.test.mjs
+
+    # dash accepts a few things ash does not, and ash is what the router runs.
+    - name: Every script parses under ash
+      run: |
+        set -e
+        for f in \
+          scripts/*.sh \
+          tests/run.sh \
+          tests/fakes/* \
+          luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
+          luci-app-awg-split/root/etc/init.d/awgsplit
+        do
+          busybox ash -n "$f"
+          echo "ok  $f"
+        done
+
   lint:
     name: Lint
     runs-on: ubuntu-24.04
@@ -56,13 +104,16 @@ jobs:
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
           luci-app-awg-split/root/etc/init.d/awgsplit
 
-    - name: Watchdog behaviour tests
+    # The same files against the dialect that ships on the router, which has a
+    # different idea of what is portable.
+    - name: Shell scripts, busybox dialect
       run: |
-        sh tests/run.sh
-
-    - name: Parser tests
-      run: |
-        node --test tests/js/parsers.test.mjs
+        shellcheck -s busybox -x \
+          scripts/*.sh \
+          tests/run.sh \
+          tests/fakes/* \
+          luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
+          luci-app-awg-split/root/etc/init.d/awgsplit
 
     - name: Translations compile
       run: |
@@ -87,15 +138,6 @@ jobs:
           esac
         done
         exit "$fail"
-
-    - name: LuCI modules parse
-      run: |
-        for f in \
-          luci-app-awg-split/htdocs/luci-static/resources/awg-split/*.js \
-          luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/*.js
-        do
-          node --check "$f"
-        done
 
     - name: YAML parses
       run: |
