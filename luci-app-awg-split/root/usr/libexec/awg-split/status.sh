@@ -65,6 +65,15 @@ if [ -n "$dns_iface" ] && [ -n "$dns_server" ] && \
 	dns=1
 fi
 
+# Name lookups are refused on purpose: no connection declared a DNS server and
+# the DNS fallback is off. Reported so the page can say that instead of "no
+# connection is carrying traffic".
+dns_blocked=0
+if [ "$(uci -q get awgsplit.dns.blocked 2>/dev/null || true)" = '1' ] && \
+	[ "$(uci -q get 'dhcp.@dnsmasq[0].noresolv' 2>/dev/null || true)" = '1' ]; then
+	dns_blocked=1
+fi
+
 # Tunnels the watchdog demoted after a probe failed: the interface may be up
 # with a fresh handshake, but traffic is not getting through. The page says so
 # instead of showing a green "Connected".
@@ -75,5 +84,5 @@ for f in "$(state_dir)"/dead.*; do
 done
 dead=${dead# }
 
-printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dead":"%s"}\n' \
-	"$running" "$rules" "$applied" "$dns" "$dead"
+printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dns_blocked":%d,"dead":"%s"}\n' \
+	"$running" "$rules" "$applied" "$dns" "$dns_blocked" "$dead"

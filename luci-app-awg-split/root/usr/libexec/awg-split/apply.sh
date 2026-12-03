@@ -64,6 +64,7 @@ OLD_PROBE_TIMEOUT=$(uci -q get awgsplit.main.probe_timeout || true)
 OLD_RECOVER_FAIL=$(uci -q get awgsplit.main.recover_fail || true)
 OLD_RECOVER_FIRST=$(uci -q get awgsplit.main.recover_first || true)
 OLD_RECOVER_MAX=$(uci -q get awgsplit.main.recover_max || true)
+OLD_DNS_FALLBACK=$(uci -q get awgsplit.main.dns_fallback || true)
 # The DNS switch is global and applied on its own; applying the split list must
 # not reset it to the default.
 OLD_DNS=$(uci -q get awgsplit.main.dns_tunnel || true)
@@ -98,6 +99,9 @@ if [ -n "$OLD_RECOVER_FIRST" ]; then
 fi
 if [ -n "$OLD_RECOVER_MAX" ]; then
 	uci set awgsplit.main.recover_max="$OLD_RECOVER_MAX"
+fi
+if [ -n "$OLD_DNS_FALLBACK" ]; then
+	uci set awgsplit.main.dns_fallback="$OLD_DNS_FALLBACK"
 fi
 if [ -n "$OLD_DNS" ]; then
 	uci set awgsplit.main.dns_tunnel="$OLD_DNS"

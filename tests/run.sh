@@ -270,6 +270,73 @@ sh "$PKG/dns.sh" --sync-endpoints >/dev/null 2>&1
 check 'nothing is forwarded once the resolver is back on the WAN' \
 	"$(uci_get awgsplit.dns.epserver)" ''
 
+# ---------------------------------------------------------------------------
+printf '# no fallback: only the endpoint names resolve\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'a connection with a DNS line keeps lookups in its tunnel' \
+	"$(uci_get awgsplit.dns.iface)" awg0
+check 'that is not the blocked state' "$(uci_get awgsplit.dns.blocked)" ''
+
+# Same router, but the connection carries no DNS line: nothing can answer.
+reset_all
+uci_set awgsplit.rules.via awg0
+uci_set network.awg0peer.endpoint_host vpn.test
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'lookups are refused, not sent to the internet' \
+	"$(uci_get awgsplit.dns.blocked)" 1
+check 'the resolver has no default server' \
+	"$(uci_get 'dhcp.@dnsmasq[0].server')" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+check 'dnsmasq cannot pick one up from the lease' \
+	"$(uci_get 'dhcp.@dnsmasq[0].noresolv')" 1
+check 'the endpoint of the connection still reaches the WAN' \
+	"$(uci_get awgsplit.dns.epserver)" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"dns_blocked":1'*) ok 'status reports the refusal' ;;
+	*) not_ok "status did not report it: $out" ;;
+esac
+case "$out" in
+	*'"dns":0'*) ok 'status does not claim lookups are tunnelled' ;;
+	*) not_ok "status claimed lookups are tunnelled: $out" ;;
+esac
+
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'a second apply keeps the blocked state as it is' \
+	"$(uci_get awgsplit.dns.epserver)" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+
+sh "$PKG/dns.sh" --set-fallback 1 >/dev/null 2>&1
+check 'the fallback switch is recorded' "$(uci_get awgsplit.main.dns_fallback)" 1
+check 'with the fallback on the block is lifted' "$(uci_get awgsplit.dns.blocked)" ''
+check 'and the resolver is back on the WAN' \
+	"$(uci_get 'dhcp.@dnsmasq[0].noresolv')" ''
+
+# A recorded "noresolv=1" that would leave dnsmasq without any server is our own
+# footprint, not the user's setting: restoring it would leave a router that
+# answers nothing. The lease resolvers come back instead.
+reset_all
+uci_set awgsplit.rules.via awg0
+uci_set awgsplit.dns dns
+uci_set awgsplit.dns.prev_noresolv 1
+uci_set 'dhcp.@dnsmasq[0].noresolv' 1
+sh "$PKG/dns.sh" --set 0 >/dev/null 2>&1
+check 'a self-inflicted noresolv is not restored' \
+	"$(uci_get 'dhcp.@dnsmasq[0].noresolv')" ''
+check 'and the resolver is usable again' \
+	"$(uci_get 'dhcp.@dnsmasq[0].server')" ''
+
+# A router with no connections at all has nothing to protect.
+reset_all
+uci_set awgsplit.main.dns_tunnel 1
+"$TMP/bin/uci" delete awgsplit.rules.via
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'no connections: nothing is blocked' "$(uci_get awgsplit.dns.blocked)" ''
+check 'no connections: no server was installed' \
+	"$(uci_get 'dhcp.@dnsmasq[0].server')" ''
+
 uci_set awgsplit.main.dns_tunnel 0
 sh "$PKG/dns.sh" --apply >/dev/null 2>&1
 case " $(uci_get 'dhcp.@dnsmasq[0].server') " in

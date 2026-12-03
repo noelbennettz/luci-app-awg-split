@@ -672,10 +672,10 @@ return view.extend({
 	 * traffic. One switch, on by default, because a VPN that still answers name
 	 * queries on the WAN leaks more than the traffic it was meant to protect.
 	 *
-	 * When no connection works the resolver does exactly what the failover
-	 * choice says the traffic does: with the fallback on it returns to the WAN,
-	 * with the fallback off it stays where it is and lookups fail rather than
-	 * leak. The switch lives in the failover card for that reason.
+	 * When no connection works, what happens to lookups is a separate choice
+	 * from what happens to traffic: fallback on sends them to the normal
+	 * resolver, fallback off refuses them instead of leaking. The two switches
+	 * sit together for that reason.
 	 *
 	 * What it cannot do is said on screen rather than left to be discovered: a
 	 * file without a DNS line, or no working tunnel, and the note under the box
@@ -695,6 +695,16 @@ return view.extend({
 			self.setDnsTunnel(self.dnsBox.checked);
 		});
 
+		/* Off by default: a resolver that quietly asks the internet because the
+		 * tunnel dropped is exactly the leak this card exists to prevent. */
+		this.dnsFallbackBox = E('input', { 'type': 'checkbox' });
+		this.dnsFallbackBox.checked = uci.get('awgsplit', 'main', 'dns_fallback') === '1';
+		this.dnsFallbackBox.disabled = !this.dnsBox.checked;
+		this.dnsFallbackBox.addEventListener('change', function () {
+			self.dnsSaved.textContent = '';
+			self.setDnsFallback(self.dnsFallbackBox.checked);
+		});
+
 		this.updateDnsState();
 
 		return E('div', { 'class': 'awg-dns' }, [
@@ -702,27 +712,31 @@ return view.extend({
 			E('label', { 'class': 'awg-mode' }, [ this.dnsBox, ' ',
 				_('Send name lookups through the VPN') ]),
 			E('div', { 'class': 'awg-route-note' }, [
-				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When none works they follow the failover choice above: with the fallback on they use the normal resolver, with it off they are not sent over the internet.')
+				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When no connection can answer them they are refused rather than sent to the internet. The server name of a connection is the one exception: it is always looked up on the internet, because otherwise the tunnel could never be reached.')
 			]),
+			E('label', { 'class': 'awg-mode' }, [ this.dnsFallbackBox, ' ',
+				_('When no connection can answer them, use the normal resolver') ]),
 			this.dnsState,
 			E('div', { 'class': 'awg-summary' }, [ this.dnsSaved ])
 		]);
 	},
 
 	/* One sentence, and only what can be checked: status.sh reports whether the
-	 * resolver is really pointed into the tunnel right now, not what the
-	 * option says. With no working connection the sentence mirrors the failover
-	 * choice, because that is what dns.sh now does: only a fail-open router
-	 * takes lookups back to the WAN. */
+	 * resolver is really pointed into the tunnel right now, and whether it is
+	 * refusing on purpose, not what the options say. */
 	updateDnsState: function () {
 		if (!this.dnsState || !this.dnsBox)
 			return;
 		var active = !!(this.status && this.status.dns);
+		var blocked = !!(this.status && this.status.dns_blocked);
 		/* dns.sh records which connection carries the lookups. */
 		var name = uci.get('awgsplit', 'dns', 'iface');
 		var label = name ? (labelOf(name) || name) : '';
-		var failOpen = uci.get('awgsplit', 'main', 'fail_open') === '1';
+		var fallback = uci.get('awgsplit', 'main', 'dns_fallback') === '1';
 		var text;
+
+		if (this.dnsFallbackBox)
+			this.dnsFallbackBox.disabled = !this.dnsBox.checked;
 
 		if (!this.dnsBox.checked)
 			text = _('Name lookups use the normal connection.');
@@ -730,9 +744,11 @@ return view.extend({
 			text = _('Name lookups are going through %s.').format(label);
 		else if (active)
 			text = _('Name lookups are going through the VPN.');
-		else if (!this.anyHasDns())
+		else if (blocked)
+			text = _('Name lookups are being refused: no connection has a DNS server and the fallback is off.');
+		else if (fallback && !this.anyHasDns())
 			text = _('This connection has no DNS server in its file, so lookups use the normal connection.');
-		else if (failOpen)
+		else if (fallback)
 			text = _('No connection is carrying traffic, so lookups use the normal connection.');
 		else if (!this.carrierHasDns())
 			text = _('This connection has no DNS server in its file; name lookups are not sent over the internet.');
@@ -792,6 +808,38 @@ return view.extend({
 				});
 			})
 			.then(function () { self.dnsBox.disabled = false; });
+	},
+
+	setDnsFallback: function (on) {
+		var self = this;
+		this.dnsFallbackBox.disabled = true;
+		return fs.exec('/usr/libexec/awg-split/dns.sh', [ '--set-fallback', on ? '1' : '0' ])
+			.then(function (res) {
+				if (res.code !== 0)
+					throw new Error((res.stderr || res.stdout || '').trim() ||
+						_('the helper exited with code %d').format(res.code));
+				return self.reloadAll();
+			})
+			.then(function () {
+				self.dnsSaved.textContent = _('Saved.');
+				setTimeout(function () {
+					if (self.dnsSaved)
+						self.dnsSaved.textContent = '';
+				}, 3000);
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not apply: %s').format(err && err.message || err)
+				]), 'danger');
+				return self.reloadAll().then(function () {
+					self.dnsFallbackBox.checked =
+						uci.get('awgsplit', 'main', 'dns_fallback') === '1';
+					self.updateDnsState();
+				});
+			})
+			.then(function () {
+				self.dnsFallbackBox.disabled = !self.dnsBox.checked;
+			});
 	},
 
 	/* The resolver's state lives in awgsplit (the option and the servers) and
@@ -874,8 +922,8 @@ return view.extend({
 					_('the helper exited with code %d').format(res.code));
 			return self.reload();
 		}).then(function () {
-			/* The DNS sentence depends on fail-open: turning the fallback on
-			 * is what lets lookups return to the WAN when no tunnel works. */
+			/* Only the traffic sentence depends on fail-open; the DNS one
+			 * has its own switch and is refreshed with the status. */
 			self.updateDnsState();
 			self.failoverSaved.textContent = _('Saved.');
 			setTimeout(function () {

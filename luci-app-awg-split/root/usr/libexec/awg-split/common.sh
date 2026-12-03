@@ -257,7 +257,7 @@ upstream_resolvers() {
 			*" $s "*) continue ;;
 		esac
 		echo "$s"
-	done
+	done | awk '!seen[$0]++'
 }
 
 # The address a query answered with, or nothing. The first Address: line is the

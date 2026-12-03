@@ -22,11 +22,15 @@
 # down - the resolver is never pointed at a route that does not exist.
 #
 # The state follows the watchdog, not the Apply button: when no tunnel has a
-# fresh handshake, what happens to lookups is decided by the failover choice.
-# With fail_open=1 the resolver goes back to the WAN, exactly like the traffic;
-# with fail_open=0 (the default, fail closed) it stays where it is and lookups
-# fail instead of quietly resolving names over the internet. A leak-free setup
-# must not turn into a DNS leak the moment the tunnel drops.
+# fresh handshake, what happens to lookups is decided by awgsplit.main.dns_fallback,
+# and never by the traffic fallback (fail_open): those are two different promises.
+# With the DNS fallback on, the resolver goes back to the WAN, exactly like the
+# traffic. With it off (the default), lookups stay where they are and fail
+# rather than quietly resolving names over the internet; a connection that never
+# declared a DNS server at all leaves the router answering nothing but the
+# endpoint names it has to resolve itself. A leak-free setup must not turn into a
+# DNS leak the moment the tunnel drops, and a user who wants lookups to follow
+# the traffic can say so with one switch.
 #
 # Which servers: the DNS = line of the pasted file, kept per connection. A
 # connection that carried none cannot carry lookups; the page says so instead
@@ -39,7 +43,7 @@
 # every endpoint hostname gets a per-domain forwarder to the WAN resolvers,
 # which dnsmasq keeps honouring while noresolv is in effect.
 #
-# Usage: dns.sh --apply | --sync-endpoints | --set 0|1
+# Usage: dns.sh --apply | --sync-endpoints | --set 0|1 | --set-fallback 0|1
 set -u
 
 DNSMASQ='dhcp.@dnsmasq[0]'
@@ -52,6 +56,32 @@ log() { logger -t awgsplit "$*"; }
 
 # The same option the watchdog reads when it decides what traffic may do.
 fail_open() { uci -q get awgsplit.main.fail_open || echo 0; }
+
+# Whether lookups may leave for the normal resolver when no tunnel can answer
+# them. Off by default: a resolver that quietly asks the internet because the
+# tunnel dropped is a DNS leak, and that is the one thing this option exists to
+# prevent. It is separate from fail_open, which is about traffic: a user may
+# want traffic to fall back and name lookups not to, or the other way round.
+fallback() { uci -q get awgsplit.main.dns_fallback || echo 0; }
+
+# No kernel route can be checked here - by design there is none - so the check
+# is the absence of a default server plus the forwarders being current.
+same_blocked() {
+	local s have
+	[ "$(uci -q get awgsplit.dns.blocked 2>/dev/null || true)" = '1' ] || return 1
+	[ "$(uci -q get "$DNSMASQ.noresolv" 2>/dev/null || true)" = '1' ] || return 1
+	[ -z "$(uci -q get awgsplit.dns.server 2>/dev/null || true)" ] || return 1
+	[ "$(uci -q get awgsplit.dns.epserver 2>/dev/null || true)" = "$(endpoint_rules)" ] || return 1
+	[ -z "$(route_sections)" ] || return 1
+	have=$(uci -q get "$DNSMASQ.server" 2>/dev/null || true)
+	for s in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
+		case " $have " in
+			*" $s "*) : ;;
+			*) return 1 ;;
+		esac
+	done
+	return 0
+}
 
 # The servers the pasted file declared for one connection.
 servers_of() {
@@ -137,15 +167,25 @@ endpoint_rules() {
 	done
 }
 
-# Replace the forwarders with the ones the current connections need.
+# Replace the forwarders with the ones the current connections need. Adding is
+# conditional and the tracked list is rebuilt from what is wanted, not from what
+# this run added: the watchdog and the page can call this at the same time, and
+# the list must converge instead of growing a duplicate per overlapping run.
 sync_endpoint_rules() {
-	local rule
+	local rule have wanted
+	wanted=$(endpoint_rules)
 	for rule in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
 		uci -q del_list "$DNSMASQ.server=$rule" 2>/dev/null || true
 	done
 	uci -q delete awgsplit.dns.epserver 2>/dev/null || true
-	for rule in $(endpoint_rules); do
-		uci add_list "$DNSMASQ.server=$rule"
+	have=$(uci -q get "$DNSMASQ.server" 2>/dev/null || true)
+	for rule in $wanted; do
+		case " $have " in
+			*" $rule "*) : ;;
+			*) uci add_list "$DNSMASQ.server=$rule" ;;
+		esac
+	done
+	for rule in $wanted; do
 		uci add_list "awgsplit.dns.epserver=$rule"
 	done
 }
@@ -174,6 +214,7 @@ same() {
 	local iface="$1" servers="$2" s have
 	[ "$(uci -q get awgsplit.dns.iface 2>/dev/null || true)" = "$iface" ] || return 1
 	[ "$(uci -q get awgsplit.dns.server 2>/dev/null || true)" = "$servers" ] || return 1
+	[ "$(uci -q get awgsplit.dns.blocked 2>/dev/null || true)" != '1' ] || return 1
 	[ "$(uci -q get "$DNSMASQ.noresolv" 2>/dev/null || true)" = '1' ] || return 1
 	have=$(uci -q get "$DNSMASQ.server" 2>/dev/null || true)
 	for s in $servers; do
@@ -207,6 +248,14 @@ restore() {
 		uci -q del_list "$DNSMASQ.server=$s" 2>/dev/null || true
 	done
 	prev=$(uci -q get awgsplit.dns.prev_noresolv 2>/dev/null || true)
+	# If putting that value back would leave dnsmasq with noresolv=1 and no
+	# server at all, the recorded value came from our own earlier state rather
+	# than from the user: hand the lease resolvers back instead of leaving a
+	# resolver that answers nothing.
+	if [ "$prev" = '1' ] && \
+		[ -z "$(uci -q get "$DNSMASQ.server" 2>/dev/null || true)" ]; then
+		prev=''
+	fi
 	if [ -n "$prev" ]; then
 		uci set "$DNSMASQ.noresolv=$prev"
 	else
@@ -254,6 +303,7 @@ install() {
 	# Endpoint names must keep reaching the WAN resolver while everything else
 	# is asked inside the tunnel.
 	sync_endpoint_rules
+	uci -q delete awgsplit.dns.blocked 2>/dev/null || true
 	uci commit dhcp
 	uci commit awgsplit
 
@@ -273,13 +323,46 @@ install() {
 	log "name lookups go through $iface ($servers)"
 }
 
+# No tunnel can answer and no fallback was asked for: the router answers the one
+# question it has to - where the endpoint of a configured connection is - and
+# nothing else. That is dnsmasq with no default server at all: queries that do
+# not match a domain forwarder come back REFUSED, so a program on the LAN cannot
+# resolve anything over the WAN. The option is kept in awgsplit.dns, so the state
+# is as explicit as the installed one and restore() still knows what to undo.
+block() {
+	local s prev
+	if [ -z "$(uci -q get awgsplit.dns 2>/dev/null || true)" ]; then
+		prev=$(uci -q get "$DNSMASQ.noresolv" 2>/dev/null || true)
+		uci set awgsplit.dns=dns
+		uci set "awgsplit.dns.prev_noresolv=$prev"
+	fi
+	for s in $(uci -q get awgsplit.dns.server 2>/dev/null || true); do
+		uci -q del_list "$DNSMASQ.server=$s" 2>/dev/null || true
+	done
+	uci -q delete awgsplit.dns.server 2>/dev/null || true
+	uci -q delete awgsplit.dns.iface 2>/dev/null || true
+	uci set "$DNSMASQ.noresolv=1"
+	uci set awgsplit.dns.blocked=1
+	# The connection names are still resolved, by the WAN, on purpose.
+	sync_endpoint_rules
+	uci commit dhcp
+	uci commit awgsplit
+
+	# No host route is needed while nothing is asked inside a tunnel.
+	drop_route_sections
+	uci commit network
+	ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	log 'no tunnel can answer, and no fallback is set: name lookups are refused'
+}
+
 apply() {
 	local want iface servers via
 	want=$(uci -q get awgsplit.main.dns_tunnel 2>/dev/null || true)
 	[ -n "$want" ] || want=1
 
 	# The switch off is an explicit request: lookups belong to the normal
-	# resolver, whatever fail-open says.
+	# resolver, whatever anything else says.
 	if [ "$want" != '1' ]; then
 		restore
 		return 0
@@ -289,7 +372,7 @@ apply() {
 	if [ -n "$iface" ]; then
 		servers=$(servers_of "$iface")
 		# A healthy connection whose file carried no DNS = line cannot carry
-		# lookups; fall through and let the failover choice decide.
+		# lookups; fall through to the no-tunnel decision below.
 		if [ -n "$servers" ]; then
 			if ! same "$iface" "$servers"; then
 				install "$iface" "$servers"
@@ -305,29 +388,28 @@ apply() {
 		restore
 		return 0
 	fi
-	if [ "$(fail_open)" = '1' ]; then
-		# The user said traffic may use the WAN when every tunnel is down;
-		# lookups follow it instead of failing for no reason.
+	if [ "$(fallback)" = '1' ]; then
+		# The user asked for lookups to follow the traffic when no tunnel can
+		# answer them.
 		restore
 		return 0
 	fi
 
-	# Fail closed: keep the resolver inside a tunnel. If it is not there yet
-	# (first boot, or it had been returned to the WAN while fail-open was on),
-	# point it at the first connection that has a DNS server. The route only
-	# becomes active when that connection comes up, so lookups fail rather than
-	# leak in the meantime - which is the same promise the policy makes for the
-	# listed destinations.
-	if [ -z "$(uci -q get awgsplit.dns 2>/dev/null || true)" ]; then
-		iface=$(dns_capable_egress || true)
-		if [ -n "$iface" ]; then
-			servers=$(servers_of "$iface")
-			install "$iface" "$servers"
-		fi
+	# No tunnel can answer and no fallback was asked for. If some connection
+	# does declare a DNS server, keep the resolver pointed at it: it is only
+	# reachable through its own tunnel, so lookups fail while that tunnel is
+	# down instead of leaking, and they come back the moment it does - without
+	# another dnsmasq restart.
+	iface=$(dns_capable_egress || true)
+	if [ -n "$iface" ]; then
+		same "$iface" "$(servers_of "$iface")" || install "$iface" "$(servers_of "$iface")"
+		log 'no tunnel; name lookups stay inside the tunnel (no fallback)'
 		return 0
 	fi
 
-	log 'no tunnel; name lookups stay inside the tunnel (fail closed)'
+	# No connection declares a DNS server at all: answer nothing but the
+	# endpoint names the tunnels need, rather than quietly use the WAN.
+	same_blocked || block
 	return 0
 }
 
@@ -368,8 +450,21 @@ case "${1:-}" in
 		apply
 		echo "ok dns_tunnel=$value"
 		;;
+	--set-fallback)
+		value=${2:-}
+		case "$value" in
+			0|1) : ;;
+			*) echo 'usage: dns.sh --set-fallback 0|1' >&2; exit 2 ;;
+		esac
+		[ -f /etc/config/awgsplit ] || touch /etc/config/awgsplit
+		uci -q get awgsplit.main >/dev/null 2>&1 || uci set awgsplit.main=global
+		uci set "awgsplit.main.dns_fallback=$value"
+		uci commit awgsplit
+		apply
+		echo "ok dns_fallback=$value"
+		;;
 	*)
-		echo 'usage: dns.sh --apply | --sync-endpoints | --set 0|1' >&2
+		echo 'usage: dns.sh --apply | --sync-endpoints | --set 0|1 | --set-fallback 0|1' >&2
 		exit 2
 		;;
 esac

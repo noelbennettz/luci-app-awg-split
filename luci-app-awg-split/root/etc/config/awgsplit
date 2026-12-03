@@ -3,6 +3,10 @@
 config global 'main'
 	option mode 'split'
 	option iface ''
+	# Name lookups: through the tunnel while one can answer, and otherwise
+	# refused rather than sent to the internet. Turn this on to let them follow
+	# the traffic when no tunnel works. Separate from fail_open on purpose.
+	option dns_fallback '0'
 	# Advanced watchdog knobs. The defaults are also in the scripts; they are
 	# listed here so an upgrade or a hand edit has something to change.
 	# A tunnel is usable only when its handshake is fresh AND a probe into the

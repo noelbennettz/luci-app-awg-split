@@ -118,13 +118,14 @@ script can drive them too.
 | `awgsplit.main.recover_fail` | `2` | unusable rounds before the watchdog restarts a tunnel |
 | `awgsplit.main.recover_first` | `15` | seconds before the first restart; doubles per attempt |
 | `awgsplit.main.recover_max` | `300` | upper bound for that backoff |
-| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic; with no working tunnel, lookups return to the normal resolver only when `fail_open=1` — otherwise they fail rather than leak |
+| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic |
+| `awgsplit.main.dns_fallback` | `0` | when no connection can answer lookups, use the normal resolver instead of refusing them. Separate from `fail_open` on purpose: traffic may fall back while lookups do not |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
 | `awgsplit.rules.via` | — | egress order; the first tunnel that handshakes and answers a probe wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `awgsplit.dns.epserver` | — | the per-domain forwarders that keep endpoint **names** resolvable while lookups are tunnelled — managed by `dns.sh`, not meant to be edited |
 | `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
-| `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when the switch is off, when no connection exists, or when fail-open returns lookups to the WAN |
+| `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when the switch is off, when no connection exists, or when the resolver is not pointing into a tunnel |
 
 The interfaces themselves stay in `/etc/config/network` with the protocol's own
 `awg_*` options; the page does not keep a second copy of them.
@@ -148,9 +149,16 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   Connect (or a reboot) clears it.
 - The `DNS =` line of a pasted file is kept and used by one global switch, on by
   default: lookups go to that server through the connection that carries
-  traffic. When no tunnel works, lookups do what the failover choice says the
-  traffic does — back to the WAN with the fallback on, nowhere with it off. A
-  DNS leak is still a leak, so the resolver does not decide this on its own.
+  traffic. When no connection can answer them they are **refused**, not sent to
+  the internet; a second switch (`dns_fallback`, off by default) hands them to
+  the normal resolver instead. This is deliberately independent of `fail_open`:
+  traffic may be allowed to fall back while lookups are not, and a VPN that
+  quietly answers name queries over the WAN is a leak whatever the traffic does.
+- **Nothing but the endpoint names resolves in that state.** dnsmasq is left
+  with no default server at all (`noresolv=1`, no `server=` entry), so a
+  program on the LAN asking for a name gets REFUSED, while the forwarders that
+  point at the WAN for a connection's own server name keep working. The page
+  says "name lookups are being refused" rather than leaving it to be discovered.
 - **The endpoint's own name is always resolved by the WAN.** A connection may
   name its server instead of giving an address; that name cannot be looked up
   through the tunnel it is supposed to open, so dnsmasq gets a per-domain
@@ -205,6 +213,17 @@ Resolve the name and paste the address instead.
   host route really goes through that tunnel. A file without a DNS line can
   only be judged by its handshake. A server that filters both ICMP and its own
   resolver will look dead after `probe_fail` rounds.
+- **The refusal is only as strong as dnsmasq's server list.** The app installs
+  no default server and no fallback; if you configured DNS servers on the router
+  yourself (`list server` in `/etc/config/dhcp`), dnsmasq still uses those and
+  names keep resolving — the app does not delete your configuration. The switch
+  covers the resolver the app manages.
+- **The first seconds after boot are not blocked yet.** dnsmasq comes up with
+  the saved configuration before the watchdog's first round; if no connection
+  has a DNS line, lookups answer normally until that round installs the refusal.
+- **A connection without a DNS line cannot carry lookups.** With `dns_tunnel`
+  on, that means the refusal above rather than a quiet fall back to the WAN; add
+  a `DNS =` line to the paste, or turn the DNS fallback on.
 - **Recovery is a restart.** A broken tunnel is taken down and brought up again,
   which briefly interrupts that interface. The endpoint name is resolved again
   on every restart, and if the WAN cannot resolve it at all the restart cannot
