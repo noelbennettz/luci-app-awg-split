@@ -1,12 +1,22 @@
 #!/bin/sh
-# awg show <if> latest-handshakes|endpoints
+# awg show <if> [latest-handshakes|endpoints|transfer]
 iface=$2
+if [ $# -le 2 ]; then
+	# diag.sh uses this only to ask whether the interface exists.
+	[ -f "${STATE:?}/up.$iface" ] || [ -f "$STATE/exists.$iface" ]
+	exit $?
+fi
 case "$3" in
 	latest-handshakes)
 		printf 'peerkey\t%s\n' "$(cat "${STATE:?}/hs.$iface" 2>/dev/null || echo 0)"
 		;;
 	endpoints)
 		printf 'peerkey\t%s\n' "$(cat "$STATE/ep.$iface" 2>/dev/null || echo '')"
+		;;
+	transfer)
+		printf 'peerkey\t%s\t%s\n' \
+			"$(cat "$STATE/rx.$iface" 2>/dev/null || echo 0)" \
+			"$(cat "$STATE/tx.$iface" 2>/dev/null || echo 0)"
 		;;
 	*)
 		exit 1

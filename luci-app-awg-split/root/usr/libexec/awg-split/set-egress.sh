@@ -32,10 +32,10 @@ for i in $VIA; do
 done
 
 uci commit awgsplit
-# Fail-open is part of this write, and it decides whether name lookups may
-# return to the WAN when no tunnel is alive. Converge the resolver now instead
-# of waiting for the next watchdog round (which stays quiet while nothing is
-# healthy, because the chosen connection did not change).
+# Fail-open is part of this write and decides what traffic may do; name lookups
+# answer to their own switch (awgsplit.main.dns_fallback). Converge the resolver
+# now instead of waiting for the next watchdog round, which stays quiet while
+# nothing is healthy because the chosen connection did not change.
 /usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
 /etc/init.d/awgsplit restart >/dev/null 2>&1 || true
 echo "ok $VIA"

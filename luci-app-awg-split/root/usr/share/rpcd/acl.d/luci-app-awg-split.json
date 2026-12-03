@@ -15,8 +15,6 @@
 		"write": {
 			"uci": [ "network", "awgsplit" ],
 			"file": {
-				"/sbin/ifup": [ "exec" ],
-				"/sbin/ifdown": [ "exec" ],
 				"/usr/libexec/awg-split/add.sh": [ "exec" ],
 				"/usr/libexec/awg-split/boot.sh": [ "exec" ],
 				"/usr/libexec/awg-split/link.sh": [ "exec" ],

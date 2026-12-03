@@ -7,7 +7,8 @@
 # Four quick gates, all of them things that would otherwise only fail two hours
 # into a firmware build:
 #
-#   shellcheck  the five helper scripts and the procd init script
+#   shellcheck  every helper script, the procd init script and the test suite
+#   tests       the watchdog's health model, and the two page parsers
 #   msgfmt      all six translations compile, keep their format strings and
 #               have no string left in English
 #   node --check the three LuCI modules parse
@@ -58,6 +59,10 @@ jobs:
     - name: Watchdog behaviour tests
       run: |
         sh tests/run.sh
+
+    - name: Parser tests
+      run: |
+        node --test tests/js/parsers.test.mjs
 
     - name: Translations compile
       run: |

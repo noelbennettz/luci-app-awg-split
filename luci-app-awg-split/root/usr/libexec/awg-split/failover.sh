@@ -213,6 +213,12 @@ round() {
 		LAST_DNS=$pick
 	fi
 
+	# An endpoint name can change without this page being involved (the
+	# Advanced form, a hand edit). Converge the WAN forwarders every round; the
+	# helper is a no-op unless the set really changed, so this does not restart
+	# dnsmasq in the steady state.
+	"$DNS_HELPER" --sync-endpoints >/dev/null 2>&1 || true
+
 	# Restart what cannot carry traffic, after the policy has moved away from
 	# it. A tunnel the user disconnected by hand is left alone.
 	for iface in $VIA; do

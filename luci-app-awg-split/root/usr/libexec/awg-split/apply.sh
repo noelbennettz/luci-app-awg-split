@@ -3,9 +3,8 @@
 #
 # Addresses only, on purpose: this firmware routes by destination address, so a
 # rule is a pure nft match and never depends on what some client resolved a name
-# to. That also means no dnsmasq nftset, no resolver_set and no DNS hijacking.
-# Sending the router's own lookups through the tunnel is a separate, global
-# switch and lives in dns.sh; this script only leaves the resolver alone.
+# to. That also means no dnsmasq nftset, no resolver_set and no DNS hijacking;
+# the resolver has its own helper (dns.sh) and is only converged at the end.
 #
 # Everything the user typed arrives as separate arguments; this script never
 # evaluates it.

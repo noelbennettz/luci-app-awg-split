@@ -1,0 +1,171 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+
+/*
+ * These two modules are LuCI modules: they end with `return baseclass.extend()`
+ * and declare their dependencies with `'require x as y';` directives that LuCI's
+ * loader turns into variables. Neither is valid JavaScript on its own, so this
+ * harness does what the loader does - drop the directives, hand the dependencies
+ * in as parameters - and then exercises the parsers the page actually uses.
+ *
+ * Run with: node --test tests/js/
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const resources = join(here, '..', '..', 'luci-app-awg-split',
+	'htdocs', 'luci-static', 'resources');
+const modulePath = name => join(resources, 'awg-split', name);
+
+/* LuCI's _() returns a string with .format(); the page relies on both. */
+function translate(s) {
+	const out = new String(s);
+	out.format = (...args) => {
+		let i = 0;
+		return String(s).replace(/%[sd]/g, () => String(args[i++]));
+	};
+	return out;
+}
+
+globalThis.window = { _: translate };
+
+function load(file, extra = {}) {
+	const source = readFileSync(file, 'utf8')
+		.replace(/^\s*'require [^']*';\s*$/gm, '');
+	const names = Object.keys(extra);
+	const factory = new Function('baseclass', ...names, source);
+	return factory({ extend: o => o }, ...names.map(n => extra[n]));
+}
+
+const dests = load(modulePath('dests.js'));
+const awgimport = load(modulePath('import.js'), { dests });
+
+test('dests: addresses become prefixes', () => {
+	const r = dests.parseList('1.2.3.4\n2001:db8::1');
+	assert.deepEqual(r.v4, ['1.2.3.4/32']);
+	assert.deepEqual(r.v6, ['2001:db8::1/128']);
+	assert.equal(r.errors.length, 0);
+});
+
+test('dests: comments, commas and duplicates are handled', () => {
+	const r = dests.parseList('1.2.3.0/24, 5.6.7.0/24 # office\n\n1.2.3.0/24\n');
+	assert.deepEqual(r.v4, ['1.2.3.0/24', '5.6.7.0/24']);
+	assert.equal(r.errors.length, 0);
+});
+
+test('dests: a bad line is reported with its number and the rest is kept', () => {
+	const r = dests.parseList('1.2.3.0/24\nnot-an-address\n5.6.7.0/24');
+	assert.deepEqual(r.v4, ['1.2.3.0/24', '5.6.7.0/24']);
+	assert.equal(r.errors.length, 1);
+	assert.equal(r.errors[0].line, 2);
+	assert.match(String(r.errors[0].message), /not an IP address or network/);
+});
+
+test('dests: a domain is refused with advice, not silently dropped', () => {
+	const r = dests.parseList('example.com');
+	assert.equal(r.v4.length, 0);
+	assert.equal(r.errors.length, 1);
+	assert.match(String(r.errors[0].message), /Resolve it and paste the address/);
+});
+
+test('dests: out-of-range prefixes are reported', () => {
+	assert.equal(dests.parseList('1.2.3.0/33').errors.length, 1);
+	assert.equal(dests.parseList('2001:db8::/129').errors.length, 1);
+	assert.equal(dests.parseList('1.2.3.0/24').errors.length, 0);
+});
+
+test('dests: a private destination warns but is still routed', () => {
+	const r = dests.parseList('192.168.0.0/16');
+	assert.deepEqual(r.v4, ['192.168.0.0/16']);
+	assert.equal(r.errors.length, 0);
+	assert.equal(r.warnings.length, 1);
+});
+
+test('dests: isAddress accepts a bare address only', () => {
+	assert.equal(dests.isAddress('1.2.3.4'), true);
+	assert.equal(dests.isAddress('2001:db8::1'), true);
+	assert.equal(dests.isAddress('1.2.3.4/32'), false);
+	assert.equal(dests.isAddress('example.com'), false);
+	assert.equal(dests.isAddress(''), false);
+});
+
+
+const CONF = [
+	'[Interface]',
+	'PrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=',
+	'Address = 10.8.0.2/32',
+	'DNS = 10.8.0.1',
+	'MTU = 1420',
+	'',
+	'[Peer]',
+	'PublicKey = xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=',
+	'AllowedIPs = 0.0.0.0/0, ::/0',
+	'Endpoint = vpn.example.com:51820',
+	'PersistentKeepalive = 25'
+].join('\n');
+
+test('import: a complete configuration parses', () => {
+	const r = awgimport.parseConf(CONF);
+	assert.equal(r.source, 'conf');
+	assert.deepEqual(r.errors, []);
+	assert.equal(r.private_key, 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=');
+	assert.deepEqual(r.addresses, ['10.8.0.2/32']);
+	assert.deepEqual(r.dns, ['10.8.0.1']);
+	assert.equal(r.mtu, '1420');
+	assert.equal(r.peer.public_key, 'xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=');
+	assert.equal(r.peer.endpoint_host, 'vpn.example.com');
+	assert.equal(r.peer.endpoint_port, '51820');
+	assert.deepEqual(r.peer.allowed_ips, ['0.0.0.0/0', '::/0']);
+	assert.equal(r.peer.persistent_keepalive, '25');
+});
+
+test('import: a DNS line that is not an address is dropped with a note', () => {
+	const r = awgimport.parseConf(CONF.replace('DNS = 10.8.0.1', 'DNS = dns.example.com'));
+	assert.deepEqual(r.dns, []);
+	assert.equal(r.errors.length, 0);
+	assert.equal(r.warnings.length, 1);
+	assert.match(String(r.warnings[0].message), /cannot be used as the DNS server/);
+});
+
+test('import: a line that is not key = value is reported with its number', () => {
+	const r = awgimport.parseConf(CONF.replace('MTU = 1420', 'just some text'));
+	assert.equal(r.errors.length, 1);
+	assert.equal(r.errors[0].line, 5);
+	assert.equal(r.private_key, 'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=');
+});
+
+test('import: a short key is rejected', () => {
+	const r = awgimport.parseConf(CONF.replace(
+		'yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=', 'dG9vc2hvcnQ='));
+	assert.equal(r.errors.length, 1);
+	assert.match(String(r.errors[0].message), /PrivateKey/);
+});
+
+test('import: an unknown section is ignored, not fatal', () => {
+	const r = awgimport.parseConf('[Extra]\nSomething = 1\n' + CONF);
+	assert.deepEqual(r.errors, []);
+	assert.ok(r.warnings.some(w => /\[Extra\]/.test(String(w.message))));
+});
+
+test('import: parseAny routes each input to the right parser', () => {
+	assert.equal(awgimport.parseAny(CONF).source, 'conf');
+	assert.match(String(awgimport.parseAny('').errors[0].message), /Nothing was pasted/);
+	assert.match(String(awgimport.parseAny('hello').errors[0].message),
+		/neither a vpn:\/\/ link nor an AmneziaWG configuration/);
+	const bad = awgimport.parseAny('vpn://not-base64!!');
+	assert.equal(bad.source, 'vpn');
+	assert.match(String(bad.errors[0].message), /does not decode as a vpn:\/\/ link/);
+});
+
+test('import: a vpn:// link with an embedded configuration uses it', () => {
+	const inner = { config: CONF, hostName: 'ignored.example.com' };
+	const json = { containers: [ { awg: { last_config: JSON.stringify(inner) } } ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	const r = awgimport.parseAny(link);
+	assert.equal(r.source, 'vpn');
+	assert.equal(r.peer.endpoint_host, 'vpn.example.com');
+	assert.deepEqual(r.errors, []);
+});

@@ -54,9 +54,6 @@ LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 
 log() { logger -t awgsplit "$*"; }
 
-# The same option the watchdog reads when it decides what traffic may do.
-fail_open() { uci -q get awgsplit.main.fail_open || echo 0; }
-
 # Whether lookups may leave for the normal resolver when no tunnel can answer
 # them. Off by default: a resolver that quietly asks the internet because the
 # tunnel dropped is a DNS leak, and that is the one thing this option exists to

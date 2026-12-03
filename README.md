@@ -202,8 +202,8 @@ Resolve the name and paste the address instead.
 | --- | --- |
 | `luci-app-awg-split/` | the package itself: `Makefile`, `htdocs/` (the page and its two parsers), `root/` (shell helpers, procd init, ACL, default config), `po/` |
 | `scripts/check-upstream.sh` | the contract test: every upstream interface this app relies on, checked weekly |
-| `tests/` | fake-command suite for the watchdog; `sh tests/run.sh` |
-| `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML, the watchdog tests, the contract test |
+| `tests/` | fake-command suite for the watchdog (`sh tests/run.sh`) and the two page parsers (`node --test tests/js/parsers.test.mjs`) |
+| `.github/workflows/validate.yml` | shellcheck, both test suites, `msgfmt`, `node --check`, YAML, the contract test |
 | `screenshots/` | the page in four themes |
 
 ## Known limits
@@ -251,14 +251,15 @@ stock image) and reload `rpcd`/`uhttpd`. The firmware repository has the scripts
 and screenshots used to validate it.
 
 `import.js` and `dests.js` are pure functions and can be exercised without a
-router (`node --test` works on them; the browser path is exercised by pasting
-into the real page).
+router: `node --test tests/js/parsers.test.mjs`. The harness does what LuCI's
+loader does (drops the `'require …'` directives, passes the dependencies in),
+so the same code the browser runs is what gets tested.
 
 The watchdog's health model has a test suite that needs neither root nor a
 router: `sh tests/run.sh`. It replaces `uci`, `ubus`, `awg`, `ping`, `nslookup`
-and the clock with fakes, then runs `failover.sh --once` through probe
-hysteresis, backoff, manual disconnects and a moved endpoint. CI runs it on
-every push.
+and the clock with fakes, then runs `failover.sh --once`, `dns.sh`, `diag.sh`
+and `link.sh` through probe hysteresis, backoff, DNS states, manual disconnects
+and a moved endpoint. CI runs both suites on every push.
 
 ## Licence
 

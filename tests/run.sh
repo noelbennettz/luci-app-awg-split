@@ -1,5 +1,5 @@
 #!/bin/sh
-# Functional tests for the watchdog's health model.
+# Functional tests for the helpers behind the page.
 #
 # No router, no root, no kernel module: every command the scripts call is a
 # fake in PATH, and the clock is a file. This covers the parts that are easy to
@@ -11,7 +11,11 @@
 #   - recovery: restart only after recover_fail rounds, with exponential backoff
 #   - a manual disconnect is not undone by recovery
 #   - a moved endpoint restarts the tunnel before the backoff expires
-#   - status.sh reports the demoted interface
+#   - endpoint names are resolved through the WAN, never through the tunnel
+#   - dns.sh: tunnel resolver, refusal without a fallback, forwarder lifecycle
+#   - status.sh: what the page shows (demoted tunnels, refused lookups)
+#   - diag.sh: every verdict the diagnosis can reach
+#   - link.sh: the manual-disconnect marker
 #
 # Usage: ./tests/run.sh
 # shellcheck disable=SC1091  # common.sh is sourced from a temp dir at runtime
@@ -32,6 +36,7 @@ chmod +x "$TMP/bin/"*
 cp "$PKG/common.sh" "$TMP/lib/common.sh"
 cat > "$TMP/lib/dns.sh" <<'EOF'
 #!/bin/sh
+# Records what the watchdog asks the resolver to do.
 echo "dns $*" >> "${STATE:?}/dns.log"
 EOF
 chmod +x "$TMP/lib/dns.sh"
@@ -107,8 +112,10 @@ echo 1 > "$STATE/ping.awg0"
 probe_rc awg0; check 'probe passes on ICMP' "$?" 0
 
 rm -f "$STATE/ping.awg0"
-printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n** server can.t find probe.invalid: NXDOMAIN\n' \
-	> "$STATE/dns.10.99.0.1"
+{
+	printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n'
+	printf '** server can.t find probe.invalid: NXDOMAIN\n'
+} > "$STATE/dns.10.99.0.1"
 echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
 probe_rc awg0; check 'probe falls back to the tunnel DNS' "$?" 0
 
@@ -131,7 +138,8 @@ check_no_file "$STATE/dead.awg0" 'one probe failure is tolerated'
 run_round
 check 'second probe failure demotes it' "$(uci_get pbr.awgsplit_main.interface)" awg1
 check_file "$STATE/dead.awg0" 'the demoted tunnel is marked'
-check 'resolver moved with the policy' "$(grep -c '^dns ' "$STATE/dns.log")" 2
+check 'resolver moved with the policy' \
+	"$(grep -c '^dns --apply' "$STATE/dns.log")" 2
 
 run_round
 check 'recovery waits recover_fail rounds' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
@@ -147,7 +155,8 @@ echo 1 > "$STATE/hs.awg0"          # handshake from epoch 1: stale at 1000
 echo 1000 > "$STATE/clock"
 
 run_round
-check 'no restart before recover_fail rounds' "$(grep -c '^ifup awg0$' "$STATE/link.log" 2>/dev/null || echo 0)" 0
+link_log=$(grep -c '^ifup awg0$' "$STATE/link.log" 2>/dev/null || echo 0)
+check 'no restart before recover_fail rounds' "$link_log" 0
 
 run_round
 check 'first restart happens' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
@@ -308,6 +317,15 @@ sh "$PKG/dns.sh" --apply >/dev/null 2>&1
 check 'a second apply keeps the blocked state as it is' \
 	"$(uci_get awgsplit.dns.epserver)" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
 
+# The watchdog converges the forwarders every round, so an endpoint edited
+# somewhere else does not leave a stale forwarder pointing at the WAN. The set
+# itself is dns.sh's own responsibility (covered above); here it only matters
+# that the round asks for it.
+: > "$STATE/dns.log"
+run_round
+check 'the watchdog asks for a forwarder sync every round' \
+	"$(grep -c '^dns --sync-endpoints' "$STATE/dns.log")" 1
+
 sh "$PKG/dns.sh" --set-fallback 1 >/dev/null 2>&1
 check 'the fallback switch is recorded' "$(uci_get awgsplit.main.dns_fallback)" 1
 check 'with the fallback on the block is lifted' "$(uci_get awgsplit.dns.blocked)" ''
@@ -343,6 +361,53 @@ case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
 	*'/vpn.test/'*) not_ok 'the forwarder is still there after switching off' ;;
 	*) ok 'switching the tunnel DNS off removes the forwarder' ;;
 esac
+
+# ---------------------------------------------------------------------------
+printf '# diag: the diagnosis reads the peer section and the WAN resolver\n'
+reset_all
+uci_set awgsplit.dns.server 10.99.0.1
+# A peer section that does not follow the <iface>peer convention: the helper
+# must find it the same way the other scripts do.
+"$TMP/bin/uci" delete network.awg0peer
+uci_set network.awg0server amneziawg_awg0
+uci_set network.awg0server.endpoint_host vpn.test
+uci_set network.awg0server.endpoint_port 51820
+printf 'Server:\t\t1.1.1.1\nAddress:\t1.1.1.1:53\n\nName:\tvpn.test\nAddress:\t2.2.2.2\n' \
+	> "$STATE/resolve.vpn.test@1.1.1.1"
+
+out=$(sh "$PKG/diag.sh" awg0)
+check 'a fresh handshake is reported as ok' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" ok
+check 'the peer section is found by name, not by convention' \
+	"$(printf '%s\n' "$out" | sed -n 's/^endpoint_host=//p')" vpn.test
+check 'the endpoint name is resolved through the WAN' \
+	"$(printf '%s\n' "$out" | sed -n 's/^resolved=//p')" 2.2.2.2
+
+: > "$STATE/hs.awg0"
+echo 1500 > "$STATE/tx.awg0"
+out=$(sh "$PKG/diag.sh" awg0)
+check 'traffic out and nothing back is reported as such' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" no-reply
+
+rm -f "$STATE/resolve.vpn.test@1.1.1.1"
+out=$(sh "$PKG/diag.sh" awg0)
+check 'a name that does not resolve is reported as such' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" no-endpoint
+
+reset_all
+echo false > "$STATE/up.awg0"
+out=$(sh "$PKG/diag.sh" awg0)
+check 'an interface that never came up is reported as such' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" iface-down
+
+printf 'amneziawg: invalid key\n' > "$STATE/logread"
+out=$(sh "$PKG/diag.sh" awg0)
+check 'a rejected setting is reported as such' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" bad-config
+
+out=$(sh "$PKG/diag.sh" awg9)
+check 'a connection that does not exist is reported as such' \
+	"$(printf '%s\n' "$out" | sed -n 's/^code=//p')" no-iface
 
 # ---------------------------------------------------------------------------
 printf '# link.sh: manual disconnect marker\n'

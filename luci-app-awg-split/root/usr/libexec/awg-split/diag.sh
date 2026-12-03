@@ -8,8 +8,12 @@
 #   code=ok|no-iface|iface-down|bad-config|no-endpoint|no-send|no-reply|unknown
 #   plus up/age/rx/tx/endpoint_host/endpoint_port/resolved/log (log is |-joined)
 #
-# Usage: diag.sh <interface>
+# diag.sh <interface>
 set -u
+
+LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
+. "$LIB/common.sh"
 
 NAME=$1
 [ -n "$NAME" ] || { echo "usage: diag.sh <interface>" >&2; exit 2; }
@@ -22,7 +26,8 @@ if ! awg show "$NAME" >/dev/null 2>&1; then
 	exit 0
 fi
 
-UP=$(ubus call "network.interface.$NAME" status 2>/dev/null | jsonfilter -e '@.up' 2>/dev/null || true)
+UP=$(ubus call "network.interface.$NAME" status 2>/dev/null \
+	| jsonfilter -e '@.up' 2>/dev/null || true)
 [ -n "$UP" ] || UP=false
 
 HS=$(awg show "$NAME" latest-handshakes 2>/dev/null | awk 'NR==1 {print $2}')
@@ -37,18 +42,22 @@ if [ "$HS" -gt 0 ] 2>/dev/null; then
 	AGE=$((NOW - HS))
 fi
 
-EPH=$(uci -q get "network.${NAME}peer.endpoint_host" || true)
-EPP=$(uci -q get "network.${NAME}peer.endpoint_port" || true)
+PEER=$(peer_section "$NAME" 2>/dev/null || true)
+EPH=''; EPP=''
+if [ -n "$PEER" ]; then
+	EPH=$(uci -q get "network.$PEER.endpoint_host" 2>/dev/null || true)
+	EPP=$(uci -q get "network.$PEER.endpoint_port" 2>/dev/null || true)
+fi
 
+# Ask the WAN, not the router's resolver: the endpoint name is allowed to leave
+# the tunnel by design, and this is the one question the diagnostic answers.
 RESOLVED=''
 if [ -n "$EPH" ]; then
-	case "$EPH" in
-		*[0-9].[0-9]*|*:*)
-			RESOLVED=$EPH ;;
-		*)
-			RESOLVED=$(nslookup "$EPH" 127.0.0.1 2>/dev/null \
-				| awk '/^Address: / {print $2; exit}') ;;
-	esac
+	if is_ip "$EPH"; then
+		RESOLVED=$EPH
+	else
+		RESOLVED=$(resolve_host "$EPH" || true)
+	fi
 fi
 
 # Only the lines that explain a failure; the tail keeps it short enough to read.

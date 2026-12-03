@@ -1,0 +1,4 @@
+#!/bin/sh
+# logread: the diagnosis quotes the last few lines; tests never need real ones.
+[ -f "${STATE:?}/logread" ] && cat "$STATE/logread"
+exit 0
