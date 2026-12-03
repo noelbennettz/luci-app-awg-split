@@ -8,6 +8,9 @@
 # Usage: boot.sh --name awg0 --on|--off
 set -e
 
+# shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
+. /usr/libexec/awg-split/common.sh
+
 NAME=; ON=
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -26,8 +29,16 @@ uci set "network.$NAME.auto=$ON"
 uci commit network
 
 if [ "$ON" = 1 ]; then
+	manual_clear "$NAME"
+	state_set_num "attempts.$NAME" 0
+	state_set_num "next.$NAME" 0
+	state_set_num "probe_fail.$NAME" 0
+	rm -f "$(state_file "dead.$NAME")" 2>/dev/null || true
 	ifup "$NAME" >/dev/null 2>&1 || true
 else
+	# auto=0 takes it down now; the marker keeps the watchdog's recovery from
+	# bringing it straight back up.
+	manual_mark "$NAME"
 	ifdown "$NAME" >/dev/null 2>&1 || true
 fi
 echo "ok $NAME auto=$ON"

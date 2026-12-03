@@ -1,0 +1,14 @@
+#!/bin/sh
+# awg show <if> latest-handshakes|endpoints
+iface=$2
+case "$3" in
+	latest-handshakes)
+		printf 'peerkey\t%s\n' "$(cat "${STATE:?}/hs.$iface" 2>/dev/null || echo 0)"
+		;;
+	endpoints)
+		printf 'peerkey\t%s\n' "$(cat "$STATE/ep.$iface" 2>/dev/null || echo '')"
+		;;
+	*)
+		exit 1
+		;;
+esac

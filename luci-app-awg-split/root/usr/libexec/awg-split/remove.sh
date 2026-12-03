@@ -53,4 +53,7 @@ ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/nul
 # The connection that was carrying the lookups is gone; converge the resolver
 # now instead of waiting for the next watchdog round.
 /usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true
+# Drop the watchdog state for this interface as well: a new connection may take
+# the same name, and it must not inherit a manual-disconnect marker or backoff.
+state_forget "$NAME"
 echo "ok $NAME removed"

@@ -56,7 +56,9 @@ servers_of() {
 pick_egress() {
 	local iface
 	for iface in $(uci -q get awgsplit.rules.via 2>/dev/null || true); do
-		if healthy "$iface"; then
+		# A tunnel the probe demoted must not receive the resolver just
+		# because its handshake is fresh.
+		if healthy "$iface" && [ ! -f "$(state_file "dead.$iface")" ]; then
 			echo "$iface"
 			return 0
 		fi

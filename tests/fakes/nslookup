@@ -1,0 +1,18 @@
+#!/bin/sh
+# nslookup [host] [server]
+#   with a server: $STATE/dns.<server> is the answer, or an absent file means
+#   the resolver never replied.
+#   without one:  $STATE/resolve.<host> is the answer (used for endpoint names).
+host=$1
+server=${2:-}
+if [ -n "$server" ]; then
+	f="${STATE:?}/dns.$server"
+else
+	f="$STATE/resolve.$host"
+fi
+[ -f "$f" ] || {
+	echo ';; connection timed out; no servers could be reached' >&2
+	exit 1
+}
+cat "$f"
+exit 1

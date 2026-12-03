@@ -1,0 +1,7 @@
+#!/bin/sh
+# date +%s comes from a file so tests can move the clock.
+if [ "${1:-}" = "+%s" ]; then
+	cat "${STATE:?}/clock" 2>/dev/null || echo 0
+else
+	/bin/date "$@"
+fi

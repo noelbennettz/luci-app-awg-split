@@ -50,8 +50,14 @@ jobs:
       run: |
         shellcheck -x \
           scripts/*.sh \
+          tests/run.sh \
+          tests/fakes/* \
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
           luci-app-awg-split/root/etc/init.d/awgsplit
+
+    - name: Watchdog behaviour tests
+      run: |
+        sh tests/run.sh
 
     - name: Translations compile
       run: |

@@ -1,0 +1,5 @@
+#!/bin/sh
+# The watchdog sleeps one second between ifdown and ifup; tests should not wait
+# that long, but the probe helpers poll for a background child to finish, so
+# this cannot be a pure no-op.
+/bin/sleep 0.05

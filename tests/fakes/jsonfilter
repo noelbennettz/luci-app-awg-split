@@ -1,0 +1,13 @@
+#!/bin/sh
+# jsonfilter is part of OpenWrt's base; Ubuntu CI has no such command, so the
+# tests provide the one expression the scripts use.
+expr=$2
+input=$(cat)
+case "$expr" in
+	'@.up')
+		printf '%s\n' "$input" | sed -n 's/.*"up":\([a-z]*\).*/\1/p'
+		;;
+	*)
+		exit 1
+		;;
+esac

@@ -52,3 +52,188 @@ sync_supported_ifaces() {
 	done
 	uci commit pbr
 }
+
+# ---------------------------------------------------------------------------
+# Runtime state
+#
+# The watchdog keeps what it learns in tmpfs: how many rounds an interface has
+# failed, when it may be restarted, and whether the user disconnected it on
+# purpose. A reboot forgets all of it, which matches what Disconnect has always
+# promised - temporary.
+# ---------------------------------------------------------------------------
+state_dir() { echo "${AWGSPLIT_STATE:-/var/run/awgsplit}"; }
+state_file() { echo "$(state_dir)/$1"; }
+state_init() { mkdir -p "$(state_dir)" 2>/dev/null || true; }
+
+state_get() { cat "$(state_file "$1")" 2>/dev/null || true; }
+
+state_get_num() {
+	local v
+	v=$(state_get "$1")
+	case "$v" in
+		''|*[!0-9]*) echo 0 ;;
+		*) echo "$v" ;;
+	esac
+}
+
+state_set_num() {
+	state_init
+	echo "$2" > "$(state_file "$1")" 2>/dev/null || true
+}
+
+# A deliberate disconnect must survive the watchdog: otherwise the recovery
+# loop would bring back the tunnel the user just took down.
+manual_mark() { state_init; : > "$(state_file "manual.$1")"; }
+manual_clear() { rm -f "$(state_file "manual.$1")" 2>/dev/null || true; }
+manual_down() { [ -f "$(state_file "manual.$1")" ]; }
+
+# Forget everything about an interface that no longer exists.
+state_forget() {
+	rm -f "$(state_file "manual.$1")" "$(state_file "attempts.$1")" \
+		"$(state_file "next.$1")" "$(state_file "probe_fail.$1")" \
+		"$(state_file "dead.$1")" 2>/dev/null || true
+}
+
+# ---------------------------------------------------------------------------
+# Is the tunnel actually forwarding?
+#
+# A fresh handshake proves the peer is reachable; it does not prove that
+# packets traverse the tunnel. The probe is the DNS server from the pasted
+# file, which is inside the tunnel and already has a host route when lookups
+# are tunnelled:
+#
+#   1. an ICMP echo sent out of the device (ping -I), which ignores the routing
+#      table and therefore cannot leak through the WAN;
+#   2. if ICMP is filtered, a DNS question to that server, but only when the
+#      kernel route for the address really goes out of this interface.
+#
+# Return codes: 0 = passed, 1 = failed, 2 = nothing to probe with (the caller
+# treats that as healthy, because handshake is all the information there is).
+# ---------------------------------------------------------------------------
+probe_target() {
+	uci -q get "awgsplit.dns_$1.server" 2>/dev/null | awk 'NR==1 {print $1}'
+}
+
+probe_timeout() { uci -q get awgsplit.main.probe_timeout || echo 2; }
+probe_fail_limit() { uci -q get awgsplit.main.probe_fail || echo 2; }
+
+# Run nslookup with a wall-clock bound. Busybox nslookup has no timeout flag,
+# and the watchdog cannot afford to sit on an unreachable resolver. Only the
+# child started here is killed.
+dns_reaches() {
+	local server="$1" out flag pid n timeout
+	state_init
+	out=$(state_file "dnsprobe.$$")
+	flag=$(state_file "dnsprobe.$$.done")
+	rm -f "$out" "$flag"
+	( nslookup probe.invalid "$server" >"$out" 2>&1; : > "$flag" ) &
+	pid=$!
+	timeout=$(probe_timeout)
+	n=0
+	while [ ! -f "$flag" ] && [ "$n" -lt "$timeout" ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	if [ ! -f "$flag" ]; then
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+		rm -f "$out" "$flag"
+		return 1
+	fi
+	wait "$pid" 2>/dev/null || true
+	# NXDOMAIN, REFUSED or a real answer all prove the question got there;
+	# only silence means the path is broken.
+	if [ -s "$out" ] && ! grep -qE 'timed out|no servers could be reached' "$out"; then
+		rm -f "$out" "$flag"
+		return 0
+	fi
+	rm -f "$out" "$flag"
+	return 1
+}
+
+probe_ok() {
+	local iface="$1" target timeout route
+	target=$(probe_target "$iface")
+	[ -n "$target" ] || return 2
+	timeout=$(probe_timeout)
+
+	if ping -I "$iface" -c 1 -W "$timeout" "$target" >/dev/null 2>&1; then
+		return 0
+	fi
+	# The kernel needs to be told the family for an IPv6 resolver.
+	case "$target" in
+		*:*) route=$(ip -6 route get "$target" 2>/dev/null) ;;
+		*)   route=$(ip route get "$target" 2>/dev/null) ;;
+	esac
+	if printf '%s\n' "$route" | grep -q "dev $iface"; then
+		dns_reaches "$target" && return 0
+		return 1
+	fi
+	# No ICMP answer and no route to test DNS over: an ICMP-filtered server
+	# would look identical to a dead one, so do not punish it.
+	return 2
+}
+
+# ---------------------------------------------------------------------------
+# Endpoint names go stale when DNS changes. The proto handler resolves the
+# endpoint on every ifup, and the watchdog uses these helpers to notice that a
+# restart is worth doing now instead of waiting out its backoff.
+# ---------------------------------------------------------------------------
+is_ip() {
+	case "$1" in
+		'') return 1 ;;
+		*:*) return 0 ;;
+		*[!0-9.]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+peer_section() {
+	local s
+	for s in $(uci -q show network 2>/dev/null | \
+		sed -n "s/^network\.\([^.=]*\)=amneziawg_$1$/\1/p"); do
+		echo "$s"
+		return 0
+	done
+	return 1
+}
+
+current_endpoint() {
+	awg show "$1" endpoints 2>/dev/null | awk 'NR == 1 {print $2}'
+}
+
+# "1.2.3.4:51820" and "[2001:db8::1]:51820" -> the address alone.
+endpoint_address() {
+	local ep="$1"
+	ep=${ep%:*}
+	ep=${ep#\[}
+	ep=${ep%\]}
+	echo "$ep"
+}
+
+# Resolve a name through the router's current resolver, bounded like dns_reaches.
+resolve_host() {
+	local host="$1" out flag pid n timeout
+	state_init
+	out=$(state_file "resolve.$$")
+	flag=$(state_file "resolve.$$.done")
+	rm -f "$out" "$flag"
+	( nslookup "$host" >"$out" 2>&1; : > "$flag" ) &
+	pid=$!
+	timeout=$(probe_timeout)
+	n=0
+	while [ ! -f "$flag" ] && [ "$n" -lt "$timeout" ]; do
+		sleep 1
+		n=$((n + 1))
+	done
+	if [ ! -f "$flag" ]; then
+		kill "$pid" 2>/dev/null || true
+		wait "$pid" 2>/dev/null || true
+		rm -f "$out" "$flag"
+		return 1
+	fi
+	wait "$pid" 2>/dev/null || true
+	# The first Address: line is the resolver itself, so take the last one.
+	awk '/^Address:/ {a = $2} END {if (a != "") print a}' "$out"
+	rm -f "$out" "$flag"
+}

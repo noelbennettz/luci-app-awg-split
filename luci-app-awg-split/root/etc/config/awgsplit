@@ -3,6 +3,18 @@
 config global 'main'
 	option mode 'split'
 	option iface ''
+	# Advanced watchdog knobs. The defaults are also in the scripts; they are
+	# listed here so an upgrade or a hand edit has something to change.
+	# A tunnel is usable only when its handshake is fresh AND a probe into the
+	# tunnel comes back. probe_fail is how many probe failures in a row demote
+	# it; probe_timeout bounds the ICMP/DNS probe in seconds.
+	option probe_fail '2'
+	option probe_timeout '2'
+	# A tunnel that stays unusable is restarted after recover_fail rounds, then
+	# waits recover_first seconds, doubling up to recover_max.
+	option recover_fail '2'
+	option recover_first '15'
+	option recover_max '300'
 	# Send the router's own name lookups through the tunnel. On by default: a
 	# VPN that still resolves names on the WAN leaks more than the traffic it
 	# was meant to protect. When no tunnel works, lookups follow fail_open:

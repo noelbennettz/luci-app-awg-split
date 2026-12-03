@@ -114,6 +114,11 @@ if [ -n "$DNSS" ]; then
 fi
 uci commit awgsplit
 
+# A new (or re-added) interface starts with a clean slate: no manual-disconnect
+# marker from an older tunnel of the same name, no backoff, no stale probe
+# verdict.
+state_forget "$NAME"
+
 # netifd only reads the new sections on reload; without this the interface exists
 # in UCI but not in the network layer, and $NAME has no device yet.
 ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true

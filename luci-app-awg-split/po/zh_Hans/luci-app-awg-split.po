@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: luci-app-awg-split\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 22:48+0800\n"
+"POT-Creation-Date: 2026-12-03 23:07+0800\n"
 "PO-Revision-Date: 2026-12-02 20:45+0800\n"
 "Last-Translator: \n"
 "Language-Team: Simplified Chinese\n"
@@ -228,53 +228,57 @@ msgid ""
 "drops."
 msgstr "连接、走哪条路、断线了怎么办，都在这一个页面。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:344
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:346
 msgid "Not connected"
 msgstr "未连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:350
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:352
 msgid "No reply from the server yet"
 msgstr "服务器尚未回应"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:350
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:352
 msgid "Connecting…"
 msgstr "连接中…"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:357
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:359
 msgid "No reply from the server recently"
 msgstr "服务器最近没有回应"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:358
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:362
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:360
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:371
 #, javascript-format
 msgid "last success %s"
 msgstr "上次成功 %s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:362
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:367
+msgid "Connected, but nothing is getting through"
+msgstr "已连接，但没有流量通过"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:371
 msgid "Connected"
 msgstr "已连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:373
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:382
 msgid "Disconnect"
 msgstr "断开"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:373
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:382
 msgid "Connect"
 msgstr "连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:378
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:387
 msgid "Settings"
 msgstr "设置"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:383
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:392
 msgid "Diagnose"
 msgstr "诊断"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:396
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:405
 msgid "not started at boot"
 msgstr "开机时不启动"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:418
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:427
 msgid ""
 "vpn://…  or  [Interface]\n"
 "PrivateKey = …\n"
@@ -288,53 +292,53 @@ msgstr ""
 "PublicKey = …\n"
 "Endpoint = host:port"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:423
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:432
 msgid "Add"
 msgstr "添加"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:439
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:448
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:484
 msgid "Add another connection"
 msgstr "再添加一条连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:439
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:448
 msgid "Add a connection"
 msgstr "添加连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:462
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:466
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:471
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:475
 #, javascript-format
 msgid "Line %d: "
 msgstr "第 %d 行："
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:543
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:765
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:865
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1101
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1195
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1219
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1488
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1585
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:552
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:774
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:874
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1127
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1225
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1249
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1518
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1615
 #, javascript-format
 msgid "the helper exited with code %d"
 msgstr "辅助程序以代码 %d 结束"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:562
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:571
 #, javascript-format
 msgid "All traffic now uses %s. You can change this under Split routing."
 msgstr "所有流量现在都走 %s。可在「分流」中更改。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:570
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:579
 #, javascript-format
 msgid "%s was added and is connecting."
 msgstr "已添加 %s，正在连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:580
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:589
 #, javascript-format
 msgid "The router rejected the change: %s"
 msgstr "路由器拒绝了这次更改：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:593
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:602
 msgid ""
 "1.1.1.1\n"
 "8.8.8.0/24\n"
@@ -350,20 +354,20 @@ msgstr ""
 "每行一条，或以空格与逗号分隔。# 之后是注释。只能填地址与网段，路由器不解析名"
 "称。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:602
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:611
 msgid ""
 "Every destination goes through the tunnel; the list is kept for split mode."
 msgstr "所有目的地都走隧道；清单会保留，供分流模式使用。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:612
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:621
 msgid "Apply split routing"
 msgstr "应用分流"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:643
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:652
 msgid "Split routing"
 msgstr "分流"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:645
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:654
 msgid ""
 "Only this list decides what uses the VPN. AllowedIPs in the pasted file does "
 "not; the first working connection in Egress order carries it."
@@ -371,242 +375,257 @@ msgstr ""
 "只有这份清单决定哪些流量走 VPN；粘贴文件里的 AllowedIPs 不算。由「出口顺序」"
 "中第一条可用的连接承载。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:649
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:658
 msgid "All traffic through the VPN"
 msgstr "全部流量走 VPN"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:651
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:660
 msgid "Only the destinations below"
 msgstr "只有下面的目的地"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:692
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1363
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:701
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1393
 msgid "DNS"
 msgstr "DNS"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:694
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:703
 msgid "Send name lookups through the VPN"
 msgstr "让域名解析走 VPN"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:696
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:705
 msgid ""
 "Lookups from this router and from the devices that use it go to the DNS "
 "server in the pasted file, through the connection that carries traffic. When "
 "none works they follow the failover choice above: with the fallback on they "
 "use the normal resolver, with it off they are not sent over the internet."
-msgstr "这台路由器与使用它的设备会把域名解析请求送到粘贴文件里的 DNS 服务器，并经由承载流量的连接送出。当没有连接可用时，解析会跟随上方的故障转移选择：开启回退时使用普通解析器，关闭时不会发送到互联网。"
+msgstr ""
+"这台路由器与使用它的设备会把域名解析请求送到粘贴文件里的 DNS 服务器，并经由承"
+"载流量的连接送出。当没有连接可用时，解析会跟随上方的故障转移选择：开启回退时"
+"使用普通解析器，关闭时不会发送到互联网。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:719
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:728
 msgid "Name lookups use the normal connection."
 msgstr "域名解析使用普通连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:721
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:730
 #, javascript-format
 msgid "Name lookups are going through %s."
 msgstr "域名解析正经过 %s。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:723
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:732
 msgid "Name lookups are going through the VPN."
 msgstr "域名解析正经过 VPN。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:725
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:734
 msgid ""
 "This connection has no DNS server in its file, so lookups use the normal "
 "connection."
 msgstr "这条连接的文件里没有 DNS 服务器，因此解析使用普通连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:727
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:736
 msgid ""
 "No connection is carrying traffic, so lookups use the normal connection."
 msgstr "目前没有连接在承载流量，因此解析使用普通连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:729
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:738
 msgid ""
 "This connection has no DNS server in its file; name lookups are not sent "
 "over the internet."
 msgstr "这条连接的文件里没有 DNS 服务器；域名解析不会发送到互联网。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:731
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:740
 msgid ""
 "No connection is carrying traffic; name lookups are not sent over the "
 "internet."
 msgstr "目前没有连接在承载流量；域名解析不会发送到互联网。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:769
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:871
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1107
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:778
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:880
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1133
 msgid "Saved."
 msgstr "已保存。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:777
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:879
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1112
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1493
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:786
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:888
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1138
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1523
 #, javascript-format
 msgid "Could not apply: %s"
 msgstr "应用失败：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:821
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:830
 msgid "Failover"
 msgstr "故障转移"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:823
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:832
 msgid ""
 "Which connection carries the traffic, and what happens when none of them "
 "work."
 msgstr "哪条连接负责流量，以及全部失效时怎么办。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:826
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:835
 msgid "Egress order"
 msgstr "出口顺序"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:829
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:838
 msgid ""
 "If every connection fails, let traffic use the normal internet connection "
 "(not recommended)"
 msgstr "全部连接失败时，仍让流量走一般网络（不建议）"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:854
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:983
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:863
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1009
 msgid "Add a connection to choose an egress."
 msgstr "先添加一条连接，才能选出口。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:905
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:914
 msgid ""
 "Nothing is routed through a tunnel yet; apply a list under Split routing "
 "first."
 msgstr "还没有任何流量走 VPN；请先在「分流」应用列表。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:916
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:925
 #, javascript-format
 msgid ""
 "Split routing is still set up for %s, which is gone. Apply the list again to "
 "use a connection that exists."
 msgstr "分流仍指向 %s，但它已不存在。请重新应用清单，改用现有的连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:924
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:933
 msgid "The split list is saved but not applied; press Apply split routing."
 msgstr "分流清单已保存但尚未应用；请按「应用分流」。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:942
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:956
 msgid ""
 "No tunnel is up right now; traffic is using the normal internet connection."
 msgstr "目前没有可用的连接，流量走一般网络。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:943
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:957
 msgid "No tunnel is up right now; the listed destinations are blocked."
 msgstr "目前没有可用的连接，列表上的目的地被封锁。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:947
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:965
+msgid ""
+"Split routing points at %s, but traffic is not getting through; it is using "
+"the normal internet connection."
+msgstr "分流指向 %s，但流量没有通过；目前使用普通网络连接。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:967
+msgid ""
+"Split routing points at %s, but traffic is not getting through; the listed "
+"destinations are blocked."
+msgstr "分流指向 %s，但流量没有通过；清单上的目的地被封锁。"
+
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:972
 #, javascript-format
 msgid ""
 "Split routing points at %s, but that connection has not answered recently; "
 "traffic is using the normal internet connection."
 msgstr "分流指向 %s，但该连接近期没有回应；流量走普通互联网连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:949
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:974
 #, javascript-format
 msgid ""
 "Split routing points at %s, but that connection has not answered recently; "
 "the listed destinations are blocked."
 msgstr "分流指向 %s，但该连接近期没有回应；清单中的目的地会被阻断。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:953
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:979
 #, javascript-format
 msgid "Currently using %s."
 msgstr "目前使用 %s。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:992
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:993
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1018
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1019
 #, javascript-format
 msgid "Move %s up"
 msgstr "上移 %s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:997
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:998
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1023
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1024
 #, javascript-format
 msgid "Move %s down"
 msgstr "下移 %s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1044
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1070
 msgid "no destinations yet"
 msgstr "还没有目的地"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1051
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1077
 #, javascript-format
 msgid "Line %d: %s"
 msgstr "第 %d 行：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1057
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1083
 #, javascript-format
 msgid ""
 "%d entries look like private addresses; they usually do not need the tunnel."
 msgstr "有 %d 条看起来是私有地址，通常不需要走 VPN。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1069
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1095
 msgid ""
 "Add a connection first: split routing needs a tunnel to send traffic to."
 msgstr "请先添加一条连接；分流需要一条隧道作为出口。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1081
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1107
 msgid "Add at least one destination, or choose All traffic through the VPN."
 msgstr "请至少添加一个目的地，或选择「所有流量走 VPN」。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1134
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1160
 msgid "The routing engine is not running."
 msgstr "路由引擎没有运行。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1144
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1170
 #, javascript-format
 msgid "%d destinations routed"
 msgstr "%d 个目的地已分流"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1145
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1171
 msgid "The routing policy is saved, but the routing engine has not applied it."
 msgstr "路由策略已保存，但路由引擎尚未应用。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1204
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1234
 #, javascript-format
 msgid "Could not change the connection: %s"
 msgstr "无法更改连接：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1224
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1254
 #, javascript-format
 msgid "Could not change the boot setting: %s"
 msgstr "无法更改开机设置：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1246
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1276
 msgid "What the router reports"
 msgstr "路由器报告的内容"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1251
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1281
 #, javascript-format
 msgid "Diagnosis: %s"
 msgstr "诊断：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1254
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1284
 msgid "Close"
 msgstr "关闭"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1259
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1289
 #, javascript-format
 msgid "Could not run the diagnosis: %s"
 msgstr "无法执行诊断：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1278
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1308
 msgid "This connection is working."
 msgstr "这条连接正常。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1279
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1309
 #, javascript-format
 msgid "Last successful exchange %s. Sent %s, received %s."
 msgstr "上次成功交换是 %s。发出 %s，收到 %s。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1284
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1314
 msgid "Sending, but the server does not answer."
 msgstr "有发出，但服务器没有响应。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1285
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1315
 #, javascript-format
 msgid ""
 "The router sent %s to %s and got nothing back. The usual causes are a wrong "
@@ -617,11 +636,11 @@ msgstr ""
 "路由器发出 %s 到 %s，但没有收到响应。常见原因是服务器密钥不符，或两边的混淆参"
 "数不同。若服务器最近换过，重新贴一次链接；若都没有改动，可能是服务器离线。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1290
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1320
 msgid "Nothing is being sent."
 msgstr "完全没有发出。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1291
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1321
 #, javascript-format
 msgid ""
 "%s resolved, but no packet left the router. Check that the server is "
@@ -630,22 +649,22 @@ msgstr ""
 "%s 解析得到，但没有数据包离开路由器。请确认服务器可达，且运营商没有封锁 UDP "
 "端口 %s。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1296
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1326
 msgid "The server name does not resolve."
 msgstr "服务器名称解析不到。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1297
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1327
 #, javascript-format
 msgid ""
 "%s could not be looked up. If the name is right, this router has no working "
 "DNS at the moment - check the internet connection."
 msgstr "查不到 %s。若名称正确，代表路由器目前没有可用的 DNS，请检查外网连接。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1302
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1332
 msgid "The connection is not up."
 msgstr "连接没有起来。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1303
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1333
 #, javascript-format
 msgid ""
 "The interface exists but never came up. Press Connect once; if it stays like "
@@ -654,36 +673,36 @@ msgstr ""
 "接口存在但一直没起来。按一次「连接」；若仍是如此，设置大概被拒绝了。路由器报"
 "告：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1304
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1334
 msgid "nothing specific"
 msgstr "没有具体消息"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1308
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1338
 msgid "The router rejected the settings."
 msgstr "路由器拒绝了这组设置。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1309
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1339
 #, javascript-format
 msgid "The router reports: %s"
 msgstr "路由器报告：%s"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1310
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1340
 msgid "no detail"
 msgstr "没有细节"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1314
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1344
 msgid "That connection no longer exists."
 msgstr "这条连接已经不存在。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1315
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1345
 msgid "Reload the page; it was removed somewhere else."
 msgstr "重新载入页面；它被别处移除了。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1319
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1349
 msgid "No clear cause yet."
 msgstr "还看不出原因。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1320
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1350
 msgid ""
 "The connection is up but has not completed an exchange. Wait a minute and "
 "run this again; if it does not change, the details below are what to send "
@@ -692,91 +711,91 @@ msgstr ""
 "连接已建立但还没完成交换。等一分钟再跑一次；若还是不变，下面这些内容就是求助"
 "时要附上的信息。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1335
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1365
 msgid "Recent log:"
 msgstr "最近的日志："
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1361
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1391
 msgid "Server"
 msgstr "服务器"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1362
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1392
 msgid "Address"
 msgstr "地址"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1364
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1394
 msgid "Private key"
 msgstr "私钥"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1365
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1395
 msgid "Server key"
 msgstr "服务器密钥"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1366
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1396
 msgid "MTU"
 msgstr "MTU"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1366
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1396
 msgid "automatic"
 msgstr "自动"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1367
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1397
 msgid "Obfuscation"
 msgstr "混淆"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1371
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1401
 msgid "random trailers"
 msgstr "随机尾部"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1372
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1402
 msgid "cookies off"
 msgstr "关闭 cookie"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1395
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1425
 msgid "Save"
 msgstr "保存"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1400
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1430
 msgid "Name"
 msgstr "名称"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1410
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1470
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1440
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1500
 msgid "Advanced settings"
 msgstr "高级设置"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1414
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1444
 msgid "Download configuration"
 msgstr "下载配置"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1429
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1459
 msgid "Connect when the router boots"
 msgstr "开机时自动连接"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1432
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1462
 msgid "Off means the tunnel stays down after a reboot until you press Connect."
 msgstr "关闭后，重新开机不会自动连接，要按「连接」才会建立。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1445
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1452
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1570
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1475
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1482
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1600
 msgid "Disconnect this connection before removing it."
 msgstr "请先断开这条连接，再移除它。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1445
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1446
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1475
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1476
 msgid "Remove"
 msgstr "移除"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1464
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1494
 msgid "Cancel"
 msgstr "取消"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1467
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1497
 msgid "Open the interface page"
 msgstr "打开接口页面"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1472
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1502
 msgid ""
 "The rest of the connection settings live on the router's standard interface "
 "page. That page is a separate form with its own Save & Apply, and changing "
@@ -786,14 +805,14 @@ msgstr ""
 "其余连接设置位于路由器的标准接口页面。那是另一张表单，有自己的「保存并应"
 "用」；在那里更改协议或删除连接，会让分流失去指向的接口。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1575
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1605
 #, javascript-format
 msgid ""
 "Remove %s? The interface, its keys and its peer are deleted, and the tunnel "
 "stops. The split list is kept."
 msgstr "要移除 %s 吗？接口、密钥与对端会被删除，隧道随即停止。分流清单会保留。"
 
-#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1590
+#: luci-app-awg-split/htdocs/luci-static/resources/view/awg-split/overview.js:1620
 #, javascript-format
 msgid "Could not remove %s: %s"
 msgstr "无法移除 %s：%s"

@@ -1,0 +1,217 @@
+#!/bin/sh
+# Functional tests for the watchdog's health model.
+#
+# No router, no root, no kernel module: every command the scripts call is a
+# fake in PATH, and the clock is a file. This covers the parts that are easy to
+# get wrong and hard to see in a VM:
+#
+#   - probe_ok(): ICMP, DNS fallback, and "nothing to probe with"
+#   - failover: a handshaking tunnel that fails the probe is demoted after
+#     probe_fail rounds and the next usable tunnel takes over
+#   - recovery: restart only after recover_fail rounds, with exponential backoff
+#   - a manual disconnect is not undone by recovery
+#   - a moved endpoint restarts the tunnel before the backoff expires
+#   - status.sh reports the demoted interface
+#
+# Usage: ./tests/run.sh
+# shellcheck disable=SC1091  # common.sh is sourced from a temp dir at runtime
+set -u
+
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+REPO=$(dirname "$HERE")
+PKG="$REPO/luci-app-awg-split/root/usr/libexec/awg-split"
+
+TMP=${TMPDIR:-/tmp}/awgsplit-tests.$$
+STATE="$TMP/state"
+DB="$TMP/uci.db"
+mkdir -p "$TMP/bin" "$STATE" "$TMP/lib"
+trap 'rm -rf "$TMP"' EXIT INT TERM
+
+cp "$HERE"/fakes/* "$TMP/bin/"
+chmod +x "$TMP/bin/"*
+cp "$PKG/common.sh" "$TMP/lib/common.sh"
+cat > "$TMP/lib/dns.sh" <<'EOF'
+#!/bin/sh
+echo "dns $*" >> "${STATE:?}/dns.log"
+EOF
+chmod +x "$TMP/lib/dns.sh"
+cat > "$TMP/pbr" <<'EOF'
+#!/bin/sh
+echo "pbr $*" >> "${STATE:?}/pbr.log"
+EOF
+chmod +x "$TMP/pbr"
+
+export PATH="$TMP/bin:$PATH"
+export STATE UCI_DB="$DB" AWGSPLIT_STATE="$STATE" AWGSPLIT_DIR="$TMP/lib" \
+	PBR_INIT="$TMP/pbr"
+: > "$DB"
+
+FAILED=0
+ok() { printf 'ok - %s\n' "$*"; }
+not_ok() { printf 'not ok - %s\n' "$*"; FAILED=1; }
+check() {
+	if [ "$2" = "$3" ]; then
+		ok "$1 ($2)"
+	else
+		not_ok "$1: got '$2', want '$3'"
+	fi
+}
+check_file() {
+	if [ -f "$1" ]; then ok "$2"; else not_ok "$2 (missing $1)"; fi
+}
+check_no_file() {
+	if [ ! -f "$1" ]; then ok "$2"; else not_ok "$2 (found $1)"; fi
+}
+
+uci_set() { "$TMP/bin/uci" set "$1=$2"; }
+uci_get() { "$TMP/bin/uci" -q get "$1" 2>/dev/null || true; }
+
+reset_all() {
+	: > "$DB"
+	rm -rf "${STATE:?}"/* 2>/dev/null || true
+	uci_set awgsplit.main.probe_fail 2
+	uci_set awgsplit.main.probe_timeout 1
+	uci_set awgsplit.main.probe_interval 5
+	uci_set awgsplit.main.probe_stale 60
+	uci_set awgsplit.main.recover_after 0
+	uci_set awgsplit.main.recover_fail 2
+	uci_set awgsplit.main.recover_first 15
+	uci_set awgsplit.main.recover_max 300
+	uci_set awgsplit.main.fail_open 0
+	uci_set awgsplit.rules.via 'awg0 awg1'
+	uci_set network.awg0 interface
+	uci_set network.awg0.proto amneziawg
+	uci_set network.awg0peer amneziawg_awg0
+	uci_set network.awg0peer.endpoint_host 10.0.0.1
+	uci_set network.awg1 interface
+	uci_set network.awg1.proto amneziawg
+	uci_set network.awg1peer amneziawg_awg1
+	uci_set network.awg1peer.endpoint_host 10.0.0.2
+	echo 1000 > "$STATE/clock"
+	echo true > "$STATE/up.awg0"
+	echo true > "$STATE/up.awg1"
+	echo 1000 > "$STATE/hs.awg0"
+	echo 1000 > "$STATE/hs.awg1"
+}
+
+run_round() { sh "$PKG/failover.sh" --once; }
+probe_rc() { ( . "$TMP/lib/common.sh"; probe_ok "$1" ); }
+link_rc() { sh "$PKG/link.sh" "$@"; }
+
+# ---------------------------------------------------------------------------
+printf '# probe\n'
+reset_all
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+echo 1 > "$STATE/ping.awg0"
+probe_rc awg0; check 'probe passes on ICMP' "$?" 0
+
+rm -f "$STATE/ping.awg0"
+printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n** server can.t find probe.invalid: NXDOMAIN\n' \
+	> "$STATE/dns.10.99.0.1"
+echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
+probe_rc awg0; check 'probe falls back to the tunnel DNS' "$?" 0
+
+rm -f "$STATE/dns.10.99.0.1"
+probe_rc awg0; check 'probe fails when neither answers' "$?" 1
+
+probe_rc awg1; check 'nothing to probe with is not a failure' "$?" 2
+
+# ---------------------------------------------------------------------------
+printf '# failover: a handshaking tunnel that does not forward\n'
+reset_all
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
+
+run_round
+check 'first round keeps the priority tunnel' "$(uci_get pbr.awgsplit_main.interface)" awg0
+check 'first round enables the policy' "$(uci_get pbr.awgsplit_main.enabled)" 1
+check_no_file "$STATE/dead.awg0" 'one probe failure is tolerated'
+
+run_round
+check 'second probe failure demotes it' "$(uci_get pbr.awgsplit_main.interface)" awg1
+check_file "$STATE/dead.awg0" 'the demoted tunnel is marked'
+check 'resolver moved with the policy' "$(grep -c '^dns ' "$STATE/dns.log")" 2
+
+run_round
+check 'recovery waits recover_fail rounds' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+
+run_round
+check 'backoff delays the next restart' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+
+# ---------------------------------------------------------------------------
+printf '# recovery: backoff and manual disconnect\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+echo 1 > "$STATE/hs.awg0"          # handshake from epoch 1: stale at 1000
+echo 1000 > "$STATE/clock"
+
+run_round
+check 'no restart before recover_fail rounds' "$(grep -c '^ifup awg0$' "$STATE/link.log" 2>/dev/null || echo 0)" 0
+
+run_round
+check 'first restart happens' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+check 'first backoff is recover_first' "$(cat "$STATE/next.awg0")" 1015
+
+echo 1005 > "$STATE/clock"
+run_round
+check 'still inside the backoff window' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+
+echo 1016 > "$STATE/clock"
+run_round
+check 'second restart happens after the backoff' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 2
+check 'backoff doubles' "$(cat "$STATE/next.awg0")" 1076
+
+: > "$STATE/manual.awg0"
+echo 1300 > "$STATE/clock"
+run_round
+check 'manual disconnect is not undone' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 2
+
+# ---------------------------------------------------------------------------
+printf '# recovery: endpoint name moved\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+uci_set network.awg0peer.endpoint_host example.test
+echo 1 > "$STATE/hs.awg0"
+echo '1.1.1.1:51820' > "$STATE/ep.awg0"
+uci_set awgsplit.main.recover_first 300
+echo 1000 > "$STATE/clock"
+
+run_round
+run_round
+check 'first restart uses the long backoff' "$(cat "$STATE/next.awg0")" 1300
+
+printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\texample.test\nAddress:\t2.2.2.2\n' \
+	> "$STATE/resolve.example.test"
+echo 1010 > "$STATE/clock"
+run_round
+check 'a moved endpoint restarts before the backoff' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 2
+check 'the move is logged' "$(grep -c 'endpoint of awg0 moved: 1.1.1.1 -> 2.2.2.2' "$STATE/log")" 1
+
+# ---------------------------------------------------------------------------
+printf '# status: demoted interface is reported\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+: > "$STATE/dead.awg0"
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"dead":"awg0"'*) ok 'status names the demoted interface' ;;
+	*) not_ok "status did not report it: $out" ;;
+esac
+
+# ---------------------------------------------------------------------------
+printf '# link.sh: manual disconnect marker\n'
+reset_all
+link_rc --name awg0 --down >/dev/null
+check_file "$STATE/manual.awg0" 'disconnect writes the marker'
+check 'disconnect takes the interface down' "$(grep -c '^ifdown awg0$' "$STATE/link.log")" 1
+link_rc --name awg0 --up >/dev/null
+check_no_file "$STATE/manual.awg0" 'connect clears the marker'
+check 'connect brings the interface up' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+
+printf '\n'
+if [ "$FAILED" = 0 ]; then
+	echo 'all tests passed'
+else
+	echo 'FAILURES'
+fi
+exit "$FAILED"

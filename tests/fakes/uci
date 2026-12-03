@@ -1,0 +1,78 @@
+#!/bin/sh
+# Minimal uci for tests. The database is one "key<TAB>value" line per option in
+# $UCI_DB; list options are space-separated, like uci -q get returns them.
+DB=${UCI_DB:?}
+
+q=0
+[ "${1:-}" = "-q" ] && { q=1; shift; }
+cmd=${1:-}
+[ $# -gt 0 ] && shift
+
+get() {
+	v=$(awk -F '\t' -v k="$1" '$1 == k {v = $2} END {if (v != "") print v}' "$DB" 2>/dev/null)
+	if [ -z "$v" ]; then
+		[ "$q" = 1 ] || echo "uci: Entry not found" >&2
+		return 1
+	fi
+	echo "$v"
+}
+
+set_one() {
+	key=${1%%=*}
+	val=${1#*=}
+	tmp="$DB.tmp.$$"
+	awk -F '\t' -v k="$key" '$1 != k' "$DB" > "$tmp" 2>/dev/null || : > "$tmp"
+	printf '%s\t%s\n' "$key" "$val" >> "$tmp"
+	mv "$tmp" "$DB"
+}
+
+delete() {
+	key=$1
+	tmp="$DB.tmp.$$"
+	awk -F '\t' -v k="$key" '$1 != k && index($1, k ".") != 1' "$DB" > "$tmp" 2>/dev/null || : > "$tmp"
+	mv "$tmp" "$DB"
+}
+
+add_list() {
+	key=${1%%=*}
+	val=${1#*=}
+	old=$(get "$key" 2>/dev/null || true)
+	if [ -n "$old" ]; then
+		set_one "$key=$old $val"
+	else
+		set_one "$key=$val"
+	fi
+}
+
+case "$cmd" in
+	get)
+		get "$1"
+		;;
+	set)
+		set_one "$1"
+		;;
+	delete)
+		delete "$1"
+		;;
+	add_list)
+		add_list "$1"
+		;;
+	commit)
+		;;
+	show)
+		[ "${1:-}" = "" ] || true
+		awk -F '\t' -v cfg="$1" '
+			index($1, cfg ".") == 1 {
+				rest = substr($1, length(cfg) + 2)
+				n = split(rest, parts, ".")
+				if (n == 1)
+					print $1 "=" $2
+				else
+					print $1 "=\047" $2 "\047"
+			}' "$DB" 2>/dev/null
+		;;
+	*)
+		echo "fake uci: unsupported $cmd" >&2
+		exit 2
+		;;
+esac

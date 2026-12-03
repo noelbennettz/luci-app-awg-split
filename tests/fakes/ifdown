@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "ifdown $*" >> "${STATE:?}/link.log"

@@ -339,6 +339,8 @@ return view.extend({
 
 		var state, dotClass;
 		var fresh = up && age >= 0 && age < staleLimit();
+		var dead = String((this.status && this.status.dead) || '')
+			.split(/\s+/).indexOf(name) >= 0;
 		if (!up) {
 			dotClass = 'awg-dot-down';
 			state = _('Not connected');
@@ -356,6 +358,13 @@ return view.extend({
 			dotClass = 'awg-dot-wait';
 			state = _('No reply from the server recently') + ' · ' +
 				_('last success %s').format(humanAge(age));
+		}
+		else if (dead) {
+			/* The watchdog's probe failed: the handshake is fine but packets
+			 * are not coming back. Reporting "Connected" here would be the
+			 * same kind of half-truth as a policy that was never applied. */
+			dotClass = 'awg-dot-wait';
+			state = _('Connected, but nothing is getting through');
 		}
 		else {
 			dotClass = 'awg-dot-up';
@@ -384,7 +393,7 @@ return view.extend({
 		btnDiag.addEventListener('click', function () { self.diagnose(name); });
 		/* Only offer the diagnosis while something looks wrong; on a working
 		 * tunnel it is one more button for no reason. */
-		var showDiag = !fresh;
+		var showDiag = !fresh || dead;
 
 		return E('div', { 'class': 'awg-row' }, [
 			E('div', { 'class': 'awg-row-head' }, [
@@ -929,25 +938,47 @@ return view.extend({
 		 * a name written into the policy. The watchdog uses the same signal. */
 		var now = Math.floor(Date.now() / 1000);
 		var limit = staleLimit();
+		var deadNames = String((this.status && this.status.dead) || '')
+			.split(/\s+/);
+		var probeDead = activeList.some(function (n) {
+			return deadNames.indexOf(n) >= 0;
+		});
 		var healthy = activeList.filter(function (n) {
 			var st = dumpOf(self.dump, n);
 			var f = self.facts[n] || {};
 			return !!(st && st.up && f.handshake > 0 &&
-				(now - f.handshake) < limit);
+				(now - f.handshake) < limit && deadNames.indexOf(n) < 0);
 		});
 		var haveFacts = Object.keys(this.facts || {}).length > 0;
 
 		if (String(enabled) !== '1') {
-			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
-				? _('No tunnel is up right now; traffic is using the normal internet connection.')
-				: _('No tunnel is up right now; the listed destinations are blocked.');
+			/* Fail-open stops matching the policy; the row still tells the
+			 * truth about a tunnel that handshakes but passes nothing. */
+			this.failoverNote.textContent = probeDead
+				? _('Split routing points at %s, but traffic is not getting through; it is using the normal internet connection.')
+					.format(labelList(activeList))
+				: (uci.get('awgsplit', 'main', 'fail_open') === '1'
+					? _('No tunnel is up right now; traffic is using the normal internet connection.')
+					: _('No tunnel is up right now; the listed destinations are blocked.'));
 		}
 		else if (haveFacts && healthy.length === 0) {
-			this.failoverNote.textContent = uci.get('awgsplit', 'main', 'fail_open') === '1'
-				? _('Split routing points at %s, but that connection has not answered recently; traffic is using the normal internet connection.')
-					.format(labelList(activeList))
-				: _('Split routing points at %s, but that connection has not answered recently; the listed destinations are blocked.')
-					.format(labelList(activeList));
+			var open = uci.get('awgsplit', 'main', 'fail_open') === '1';
+			if (probeDead) {
+				/* The handshake is fresh but the probe is not: saying "has not
+				 * answered recently" would describe the wrong failure. */
+				this.failoverNote.textContent = open
+					? _('Split routing points at %s, but traffic is not getting through; it is using the normal internet connection.')
+						.format(labelList(activeList))
+					: _('Split routing points at %s, but traffic is not getting through; the listed destinations are blocked.')
+						.format(labelList(activeList));
+			}
+			else {
+				this.failoverNote.textContent = open
+					? _('Split routing points at %s, but that connection has not answered recently; traffic is using the normal internet connection.')
+						.format(labelList(activeList))
+					: _('Split routing points at %s, but that connection has not answered recently; the listed destinations are blocked.')
+						.format(labelList(activeList));
+			}
 		}
 		else {
 			this.failoverNote.textContent = _('Currently using %s.')
@@ -1188,7 +1219,11 @@ return view.extend({
 		var self = this;
 		if (btn)
 			btn.disabled = true;
-		return fs.exec(wasUp ? '/sbin/ifdown' : '/sbin/ifup', [ name ])
+		/* link.sh, not ifdown/ifup directly: a manual disconnect leaves a
+		 * marker so the watchdog's recovery loop does not reconnect the tunnel
+		 * the user just took down. */
+		return fs.exec('/usr/libexec/awg-split/link.sh',
+			[ '--name', name, wasUp ? '--down' : '--up' ])
 			.then(function (res) {
 				if (res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() ||

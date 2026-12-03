@@ -1,0 +1,12 @@
+#!/bin/sh
+# ping -I <iface> ... <target>: success is "1" in $STATE/ping.<iface>.
+iface=''
+while [ $# -gt 0 ]; do
+	if [ "$1" = "-I" ]; then
+		iface=$2
+		shift 2
+		continue
+	fi
+	shift
+done
+[ "$(cat "${STATE:?}/ping.$iface" 2>/dev/null || echo 0)" = 1 ]

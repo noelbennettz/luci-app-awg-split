@@ -8,11 +8,12 @@
 # last run had errors. Both are consulted, so the page can avoid claiming that
 # destinations are routed when they are not.
 #
-# Output: {"running":0|1,"rules":N,"applied":0|1,"dns":0|1}
+# Output: {"running":0|1,"rules":N,"applied":0|1,"dns":0|1,"dead":"..."}
 set -u
 
+LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 # shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
-. /usr/libexec/awg-split/common.sh
+. "$LIB/common.sh"
 
 running=0
 /etc/init.d/pbr status >/dev/null 2>&1 && running=1
@@ -59,9 +60,20 @@ dns_server=$(uci -q get awgsplit.dns.server 2>/dev/null | awk '{print $1}')
 if [ -n "$dns_iface" ] && [ -n "$dns_server" ] && \
 	[ "$(uci -q get dhcp.@dnsmasq[0].noresolv 2>/dev/null || true)" = '1' ] && \
 	healthy "$dns_iface" && \
+	[ ! -f "$(state_file "dead.$dns_iface")" ] && \
 	ip route get "$dns_server" 2>/dev/null | grep -q "dev $dns_iface"; then
 	dns=1
 fi
 
-printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d}\n' \
-	"$running" "$rules" "$applied" "$dns"
+# Tunnels the watchdog demoted after a probe failed: the interface may be up
+# with a fresh handshake, but traffic is not getting through. The page says so
+# instead of showing a green "Connected".
+dead=''
+for f in "$(state_dir)"/dead.*; do
+	[ -f "$f" ] || continue
+	dead="$dead ${f##*/dead.}"
+done
+dead=${dead# }
+
+printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dead":"%s"}\n' \
+	"$running" "$rules" "$applied" "$dns" "$dead"
