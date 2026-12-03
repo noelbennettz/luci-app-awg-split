@@ -123,5 +123,9 @@ state_forget "$NAME"
 # in UCI but not in the network layer, and $NAME has no device yet.
 ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
 sleep 1
+# While lookups are tunnelled, dnsmasq cannot resolve this connection's endpoint
+# name until it has a forwarder to the WAN, and the ifup below would fail. Add it
+# first; dns.sh does nothing when no tunnel resolver is installed.
+/usr/libexec/awg-split/dns.sh --sync-endpoints >/dev/null 2>&1 || true
 ifup "$NAME" >/dev/null 2>&1 || true
 echo "ok $NAME"

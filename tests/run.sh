@@ -255,6 +255,21 @@ case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
 	*) ok 'the old endpoint forwarder is gone' ;;
 esac
 
+# A connection added to a tunnelled setup must be resolvable before its first
+# ifup, so add.sh calls this on its own.
+uci_set network.awg1peer.endpoint_host vpn3.test
+sh "$PKG/dns.sh" --sync-endpoints >/dev/null 2>&1
+case " $(uci_get awgsplit.dns.epserver) " in
+	*' /vpn3.test/1.1.1.1 '*) ok 'a new connection gets its forwarder before ifup' ;;
+	*) not_ok "missing: $(uci_get awgsplit.dns.epserver)" ;;
+esac
+
+uci_set awgsplit.main.dns_tunnel 0
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+sh "$PKG/dns.sh" --sync-endpoints >/dev/null 2>&1
+check 'nothing is forwarded once the resolver is back on the WAN' \
+	"$(uci_get awgsplit.dns.epserver)" ''
+
 uci_set awgsplit.main.dns_tunnel 0
 sh "$PKG/dns.sh" --apply >/dev/null 2>&1
 case " $(uci_get 'dhcp.@dnsmasq[0].server') " in

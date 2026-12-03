@@ -156,7 +156,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   through the tunnel it is supposed to open, so dnsmasq gets a per-domain
   forwarder (`/name/upstream`) that survives `noresolv`, and the watchdog asks
   the WAN resolvers directly. This is what a phone client does when it resolves
-  the endpoint with the system resolver before connecting.
+  the endpoint with the system resolver before connecting. Every configured
+  connection gets its forwarder, including one that is not in the egress order
+  yet: a tunnel resolves its own endpoint when it is brought up, so `add.sh`
+  refreshes the forwarders before the new interface's first `ifup`.
 - Address-only routing: the list is what routes, not a DNS lookup, so nothing
   depends on which resolver a client uses.
 - The one hand-off to the standard interface page is explained first, because

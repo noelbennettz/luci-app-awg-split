@@ -39,7 +39,7 @@
 # every endpoint hostname gets a per-domain forwarder to the WAN resolvers,
 # which dnsmasq keeps honouring while noresolv is in effect.
 #
-# Usage: dns.sh --apply | --set 0|1
+# Usage: dns.sh --apply | --sync-endpoints | --set 0|1
 set -u
 
 DNSMASQ='dhcp.@dnsmasq[0]'
@@ -98,10 +98,17 @@ route_target() {
 	esac
 }
 
-# Endpoint hostnames of every configured connection, in egress order.
+# Endpoint hostnames of every configured connection. The egress order comes
+# first so the installed rules are stable, and connections outside it are
+# included because a tunnel resolves its own endpoint at ifup whether or not the
+# policy points at it yet (add.sh brings a new one up before Apply).
 endpoint_hosts() {
 	local iface sec host
-	for iface in $(uci -q get awgsplit.rules.via 2>/dev/null || true); do
+	{
+		uci -q get awgsplit.rules.via 2>/dev/null || true
+		uci -q show network 2>/dev/null \
+			| sed -n "s/^network\.\([^.=]*\)\.proto='amneziawg'$/\1/p"
+	} | awk '!seen[$0]++' | while read -r iface; do
 		sec=$(peer_section "$iface" 2>/dev/null || true)
 		[ -n "$sec" ] || continue
 		host=$(uci -q get "network.$sec.endpoint_host" 2>/dev/null || true)
@@ -324,9 +331,29 @@ apply() {
 	return 0
 }
 
+# Refresh only the endpoint forwarders. add.sh calls this before the new
+# interface's first ifup: while lookups are tunnelled, that first attempt cannot
+# succeed until the connection's own name reaches the WAN resolver. A no-op
+# when no tunnel resolver is installed, because then the name already resolves.
+sync_endpoints_only() {
+	local before after
+	[ -n "$(uci -q get awgsplit.dns 2>/dev/null || true)" ] || return 0
+	[ "$(uci -q get awgsplit.main.dns_tunnel 2>/dev/null || true)" != '0' ] || return 0
+	before=$(uci -q get awgsplit.dns.epserver 2>/dev/null || true)
+	after=$(endpoint_rules)
+	[ "$before" = "$after" ] && return 0
+	sync_endpoint_rules
+	uci commit dhcp
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || true
+	log "endpoint forwarders updated: $after"
+}
+
 case "${1:-}" in
 	--apply)
 		apply
+		;;
+	--sync-endpoints)
+		sync_endpoints_only
 		;;
 	--set)
 		value=${2:-}
@@ -342,7 +369,7 @@ case "${1:-}" in
 		echo "ok dns_tunnel=$value"
 		;;
 	*)
-		echo 'usage: dns.sh --apply | --set 0|1' >&2
+		echo 'usage: dns.sh --apply | --sync-endpoints | --set 0|1' >&2
 		exit 2
 		;;
 esac
