@@ -35,7 +35,12 @@ These are design decisions, not vulnerabilities, and are listed so they are not
 reported as such:
 
 - Split routing is by address only. That is deliberate (see README).
-- The failover watchdog judges a tunnel by its handshake age; a tunnel that
-  handshakes but forwards nothing is not detected.
+- The failover watchdog judges a tunnel by its handshake **and** by a probe into
+  it (ICMP, then a DNS question to the tunnel's own resolver). A server that
+  answers neither cannot be judged, and a connection whose file carried no
+  `DNS =` line is judged by its handshake alone.
+- DNS is all-or-nothing: every destination shares one resolver. With the tunnel
+  DNS on and no fallback, a router whose tunnels are all down cannot resolve
+  names either — that is the leak-free choice, not a bug.
 - The page writes UCI and restarts `pbr`/the watchdog. It requires root on the
   router, like every LuCI page that changes network settings.

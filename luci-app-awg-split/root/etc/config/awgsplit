@@ -9,11 +9,18 @@ config global 'main'
 	option dns_fallback '0'
 	# Advanced watchdog knobs. The defaults are also in the scripts; they are
 	# listed here so an upgrade or a hand edit has something to change.
+	# probe_interval is the seconds between rounds, probe_stale the handshake
+	# age that counts as dead (must exceed the tunnel's rekey time).
+	option probe_interval '30'
+	option probe_stale '180'
 	# A tunnel is usable only when its handshake is fresh AND a probe into the
 	# tunnel comes back. probe_fail is how many probe failures in a row demote
 	# it; probe_timeout bounds the ICMP/DNS probe in seconds.
 	option probe_fail '2'
 	option probe_timeout '2'
+	# recover_after is the minimum gap between two switches, so a flapping pair
+	# cannot trigger a pbr reload every round.
+	option recover_after '60'
 	# A tunnel that stays unusable is restarted after recover_fail rounds, then
 	# waits recover_first seconds, doubling up to recover_max.
 	option recover_fail '2'
@@ -21,9 +28,9 @@ config global 'main'
 	option recover_max '300'
 	# Send the router's own name lookups through the tunnel. On by default: a
 	# VPN that still resolves names on the WAN leaks more than the traffic it
-	# was meant to protect. When no tunnel works, lookups follow fail_open:
-	# off (the default) keeps them inside the tunnel and lets them fail rather
-	# than leak; on returns them to the WAN with the traffic.
+	# was meant to protect. What happens when no connection can answer them is
+	# the separate dns_fallback choice above: off keeps them inside the tunnel
+	# (and lets them fail rather than leak), on hands them to the WAN resolver.
 	option dns_tunnel '1'
 
 config rule 'rules'

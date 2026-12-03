@@ -6,11 +6,12 @@ all-traffic mode, so the VPN works without a second step; later connections join
 the egress order. The page is three blocks: **Connections** (paste, state,
 settings), **Split routing** (IPv4/IPv6 by address), and **Failover** (egress
 order, the fallback choice, and whether the router's own name lookups go through
-the tunnel). A diagnosis button sits on every connection row for when it does
-not connect. The watchdog checks more than the handshake: it sends a probe into
-each tunnel (ICMP, then a DNS question to the tunnel's own resolver), treats a
-tunnel that stops passing traffic as unusable, and restarts a broken one with
-exponential backoff after resolving its endpoint name again.
+the tunnel). A row shows a diagnosis button when its tunnel looks wrong, so "it
+does not connect" leads to a sentence rather than a log hunt. The watchdog checks
+more than the handshake: it sends a probe into each tunnel (ICMP, then a DNS
+question to the tunnel's own resolver), treats a tunnel that stops passing
+traffic as unusable, and restarts a broken one with exponential backoff after
+resolving its endpoint name again.
 
 This repository is an OpenWrt **feed**: the package sits in `luci-app-awg-split/`,
 so a firmware build adds it with one `src-git` line instead of vendoring the
@@ -29,6 +30,9 @@ active theme, so it looks native in all of them. The same page in three:
 | bootstrap (dark) | material | openwrt-2020 |
 | --- | --- | --- |
 | ![bootstrap dark](screenshots/theme-dark.png) | ![material](screenshots/theme-material.png) | ![openwrt-2020](screenshots/theme-openwrt2020.png) |
+
+The images show an earlier layout (before the page was split into three blocks);
+what the page renders now is what the text below describes.
 
 ## Using it in a build
 
@@ -60,7 +64,7 @@ build must stay on an older UI.
 
 | Part | What it does |
 | --- | --- |
-| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the DNS switch, diagnosis |
+| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the two DNS switches, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell) |
@@ -68,17 +72,20 @@ build must stay on an older UI.
 | `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
 | `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
+| `root/usr/libexec/awg-split/set-egress.sh` | the egress order and the traffic fallback choice, without touching the split list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff |
 | `root/usr/libexec/awg-split/link.sh` | the row's Connect/Disconnect; a manual disconnect is not undone by the watchdog |
-| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; with no tunnel, follow the failover choice instead of falling back on its own |
+| `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; when nothing can answer them, refuse them unless `dns_fallback` is on. Endpoint names always go to the WAN |
 | `root/usr/libexec/awg-split/common.sh` | what more than one helper needs: handshake health, the probe, endpoint re-resolution, runtime state and pbr's interface whitelist; sourced, never run |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
 | `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the resolver is inside the tunnel, and which tunnels the probe demoted |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
+| `root/usr/share/luci/menu.d/` | the menu entry (*Network → AmneziaWG*) |
+| `root/etc/init.d/awgsplit` | procd: keeps the watchdog running, enabled by the package's postinst |
 | `po/ar/`, `po/es/`, `po/fr/`, `po/ru/`, `po/zh_Hans/`, `po/zh_Hant/` | the six catalogues; English is the source language, so it has none |
 | `po/templates/` | the `.pot` the translations were made from (regenerate with `xgettext`) |
 | `screenshots/` | what the page looks like |
-| `.github/workflows/validate.yml` | shellcheck, `msgfmt`, `node --check`, YAML |
+| `.github/workflows/validate.yml` | three jobs: the test suites, shellcheck and the translation/YAML gates, and the upstream contract test |
 
 ## On reboot
 
@@ -89,11 +96,11 @@ Two separate things decide what happens at boot:
 | Does a tunnel come up? | **yes** | `network.<name>.auto`; netifd treats a *missing* value as yes, and `add.sh` writes `1` |
 | Does the failover watchdog run? | **yes** | `/etc/init.d/awgsplit`, enabled by the package's postinst |
 
-*Disconnect* is temporary on purpose: it calls `ifdown`, which does not change
-`auto`, so the tunnel is back after a reboot. The watchdog's recovery loop knows
-the difference between a broken tunnel and a deliberate disconnect: the latter
-leaves a marker in tmpfs and is left alone until **Connect** (or the reboot that
-clears tmpfs). To keep one down, open *Settings* on
+*Disconnect* is temporary on purpose: `link.sh` takes the interface down without
+touching `auto`, so the tunnel is back after a reboot. The watchdog's recovery
+loop knows the difference between a broken tunnel and a deliberate disconnect:
+the latter leaves a marker in tmpfs and is left alone until **Connect** (or the
+reboot that clears tmpfs). To keep one down, open *Settings* on
 its row and clear **Connect when the router boots**; the switch writes `auto=0`,
 takes the interface down now, and the row says "not started at boot" from then on.
 `boot.sh --name awg0 --off` does the same from a script. Split routing itself is
@@ -109,6 +116,7 @@ script can drive them too.
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `awgsplit.main.mode` | `split` | `split` routes only the list; `global` routes everything except the LAN. **Add** on an empty page writes `global` for the first connection |
+| `awgsplit.main.iface` | — | which connection the policy names right now; the watchdog rewrites it on every switch, and removing that connection clears it |
 | `awgsplit.main.fail_open` | `0` | when every tunnel is down: `0` drops the listed destinations, `1` lets them use the WAN |
 | `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
 | `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
@@ -204,7 +212,7 @@ Resolve the name and paste the address instead.
 | `scripts/check-upstream.sh` | the contract test: every upstream interface this app relies on, checked weekly |
 | `tests/` | fake-command suite for the watchdog (`sh tests/run.sh`) and the two page parsers (`node --test tests/js/parsers.test.mjs`) |
 | `.github/workflows/validate.yml` | three jobs: `Test` (both suites, `node --check`, and every script parsed by `busybox ash`), `Lint` (shellcheck, `msgfmt`, YAML), `Upstream interfaces` |
-| `screenshots/` | the page in four themes |
+| `screenshots/` | the page itself and three themes |
 
 ## Known limits
 
@@ -218,9 +226,10 @@ Resolve the name and paste the address instead.
   yourself (`list server` in `/etc/config/dhcp`), dnsmasq still uses those and
   names keep resolving — the app does not delete your configuration. The switch
   covers the resolver the app manages.
-- **The first seconds after boot are not blocked yet.** dnsmasq comes up with
-  the saved configuration before the watchdog's first round; if no connection
-  has a DNS line, lookups answer normally until that round installs the refusal.
+- **A fresh install is only refused after the first round.** The installed or
+  refused resolver state lives in dnsmasq's own UCI, so it survives a reboot;
+  but a router that has never had a `dns.sh` run answers normally until the
+  watchdog's first round, at most `probe_interval` seconds.
 - **A connection without a DNS line cannot carry lookups.** With `dns_tunnel`
   on, that means the refusal above rather than a quiet fall back to the WAN; add
   a `DNS =` line to the paste, or turn the DNS fallback on.
@@ -234,8 +243,9 @@ Resolve the name and paste the address instead.
   were dropped on purpose (the firmware repository's design notes explain why).
 - **DNS follows the tunnel, not the split list.** Lookups are all-or-nothing:
   there is no resolver per destination. A connection whose file had no `DNS =`
-  line cannot carry them, and the page says so instead of silently keeping the
-  old resolver.
+  line cannot carry them; with the DNS fallback off that means the refusal
+  above, with it on they go to the normal resolver — either way the page states
+  which one is in effect.
 - **Fail-closed DNS stops name resolution.** With the fallback off (the
   default), a router whose tunnels are all down cannot resolve names either —
   that is the leak-free choice, not a bug. Turn the fallback on if the internet
