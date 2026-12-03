@@ -120,8 +120,9 @@ script can drive them too.
 | `awgsplit.main.recover_max` | `300` | upper bound for that backoff |
 | `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic; with no working tunnel, lookups return to the normal resolver only when `fail_open=1` — otherwise they fail rather than leak |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
-| `awgsplit.rules.via` | — | egress order; the first tunnel with a fresh handshake wins |
+| `awgsplit.rules.via` | — | egress order; the first tunnel that handshakes and answers a probe wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
+| `awgsplit.dns.epserver` | — | the per-domain forwarders that keep endpoint **names** resolvable while lookups are tunnelled — managed by `dns.sh`, not meant to be edited |
 | `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
 | `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when the switch is off, when no connection exists, or when fail-open returns lookups to the WAN |
 
@@ -150,6 +151,12 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   traffic. When no tunnel works, lookups do what the failover choice says the
   traffic does — back to the WAN with the fallback on, nowhere with it off. A
   DNS leak is still a leak, so the resolver does not decide this on its own.
+- **The endpoint's own name is always resolved by the WAN.** A connection may
+  name its server instead of giving an address; that name cannot be looked up
+  through the tunnel it is supposed to open, so dnsmasq gets a per-domain
+  forwarder (`/name/upstream`) that survives `noresolv`, and the watchdog asks
+  the WAN resolvers directly. This is what a phone client does when it resolves
+  the endpoint with the system resolver before connecting.
 - Address-only routing: the list is what routes, not a DNS lookup, so nothing
   depends on which resolver a client uses.
 - The one hand-off to the standard interface page is explained first, because
@@ -196,9 +203,9 @@ Resolve the name and paste the address instead.
   only be judged by its handshake. A server that filters both ICMP and its own
   resolver will look dead after `probe_fail` rounds.
 - **Recovery is a restart.** A broken tunnel is taken down and brought up again,
-  which briefly interrupts that interface. Endpoint names are resolved again on
-  every restart, but with fail-closed DNS and no working tunnel the router may
-  not be able to resolve the name at all until the network or DNS recovers.
+  which briefly interrupts that interface. The endpoint name is resolved again
+  on every restart, and if the WAN cannot resolve it at all the restart cannot
+  help - the name stays as configured and the next round tries again.
 - **Failover, not load balancing.** One tunnel carries the policy at a time; the
   others wait in the egress order.
 - **Address-only split routing.** Domain lists and the DNS hijacking they need

@@ -44,6 +44,25 @@ add_list() {
 	fi
 }
 
+# Remove one occurrence of a value from a space-separated list.
+del_list() {
+	key=${1%%=*}
+	val=${1#*=}
+	old=$(get "$key" 2>/dev/null || true)
+	[ -n "$old" ] || return 1
+	new=''
+	for v in $old; do
+		[ "$v" = "$val" ] && continue
+		new="$new $v"
+	done
+	new=${new# }
+	if [ -n "$new" ]; then
+		set_one "$key=$new"
+	else
+		delete "$key"
+	fi
+}
+
 case "$cmd" in
 	get)
 		get "$1"
@@ -56,6 +75,9 @@ case "$cmd" in
 		;;
 	add_list)
 		add_list "$1"
+		;;
+	del_list)
+		del_list "$1"
 		;;
 	commit)
 		;;

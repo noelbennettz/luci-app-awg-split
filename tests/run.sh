@@ -43,7 +43,7 @@ chmod +x "$TMP/pbr"
 
 export PATH="$TMP/bin:$PATH"
 export STATE UCI_DB="$DB" AWGSPLIT_STATE="$STATE" AWGSPLIT_DIR="$TMP/lib" \
-	PBR_INIT="$TMP/pbr"
+	PBR_INIT="$TMP/pbr" AWGSPLIT_RESOLV_CONF="$TMP/resolv.auto"
 : > "$DB"
 
 FAILED=0
@@ -69,6 +69,7 @@ uci_get() { "$TMP/bin/uci" -q get "$1" 2>/dev/null || true; }
 reset_all() {
 	: > "$DB"
 	rm -rf "${STATE:?}"/* 2>/dev/null || true
+	printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$TMP/resolv.auto"
 	uci_set awgsplit.main.probe_fail 2
 	uci_set awgsplit.main.probe_timeout 1
 	uci_set awgsplit.main.probe_interval 5
@@ -181,7 +182,7 @@ run_round
 check 'first restart uses the long backoff' "$(cat "$STATE/next.awg0")" 1300
 
 printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\texample.test\nAddress:\t2.2.2.2\n' \
-	> "$STATE/resolve.example.test"
+	> "$STATE/resolve.example.test@1.1.1.1"
 echo 1010 > "$STATE/clock"
 run_round
 check 'a moved endpoint restarts before the backoff' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 2
@@ -196,6 +197,69 @@ out=$(sh "$PKG/status.sh")
 case "$out" in
 	*'"dead":"awg0"'*) ok 'status names the demoted interface' ;;
 	*) not_ok "status did not report it: $out" ;;
+esac
+
+# ---------------------------------------------------------------------------
+printf '# endpoint names resolve through the WAN, never through the tunnel\n'
+reset_all
+uci_set awgsplit.dns.server 10.99.0.1
+# What dnsmasq (pointed at the tunnel) would say, and what the WAN says.
+printf 'Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\tvpn.test\nAddress:\t9.9.9.9\n' \
+	> "$STATE/resolve.vpn.test"
+printf 'Server:\t\t1.1.1.1\nAddress:\t1.1.1.1:53\n\nName:\tvpn.test\nAddress:\t2.2.2.2\n' \
+	> "$STATE/resolve.vpn.test@1.1.1.1"
+check 'endpoint name is resolved by the WAN resolver' \
+	"$( . "$TMP/lib/common.sh"; resolve_host vpn.test )" 2.2.2.2
+
+printf 'nameserver 10.99.0.1\nnameserver 1.1.1.1\n' > "$TMP/resolv.auto"
+check 'a tunnel resolver is never used as upstream' \
+	"$( . "$TMP/lib/common.sh"; upstream_resolvers | tr '\n' ' ' )" '1.1.1.1 '
+
+rm -f "$STATE/resolve.vpn.test@1.1.1.1"
+# A resolver that answers "no such name" is not an answer.
+printf 'Server:\t\t1.1.1.1\nAddress:\t1.1.1.1:53\n\n** server can.t find vpn.test: NXDOMAIN\n' \
+	> "$STATE/resolve.vpn.test@1.1.1.1"
+check 'a failed lookup is not mistaken for an address' \
+	"$( . "$TMP/lib/common.sh"; resolve_host vpn.test || echo failed )" failed
+
+rm -f "$STATE/resolve.vpn.test@1.1.1.1" "$STATE/resolve.vpn.test"
+check 'no upstream answer means the tunnel is left alone' \
+	"$( . "$TMP/lib/common.sh"; resolve_host vpn.test || echo failed )" failed
+
+# ---------------------------------------------------------------------------
+printf '# dns.sh keeps endpoint names on the WAN while lookups are tunnelled\n'
+reset_all
+uci_set awgsplit.main.dns_tunnel 1
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+uci_set network.awg0peer.endpoint_host vpn.test
+echo '10.99.0.1 dev awg0' > "$STATE/route.10.99.0.1"
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'lookups are tunnelled' "$(uci_get 'dhcp.@dnsmasq[0].noresolv')" 1
+case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
+	*' /vpn.test/1.1.1.1 '*) ok 'the endpoint name has a WAN forwarder' ;;
+	*) not_ok "no forwarder: $(uci_get 'dhcp.@dnsmasq[0].server')" ;;
+esac
+check 'the forwarder is stored without the dnsmasq keyword' \
+	"$(uci_get awgsplit.dns.epserver)" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'a second apply does not duplicate the forwarder' \
+	"$(uci_get awgsplit.dns.epserver)" '/vpn.test/1.1.1.1 /vpn.test/8.8.8.8'
+
+uci_set network.awg0peer.endpoint_host vpn2.test
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+check 'a renamed endpoint replaces the forwarder' \
+	"$(uci_get awgsplit.dns.epserver)" '/vpn2.test/1.1.1.1 /vpn2.test/8.8.8.8'
+case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
+	*'/vpn.test/'*) not_ok 'the old endpoint forwarder is still there' ;;
+	*) ok 'the old endpoint forwarder is gone' ;;
+esac
+
+uci_set awgsplit.main.dns_tunnel 0
+sh "$PKG/dns.sh" --apply >/dev/null 2>&1
+case " $(uci_get 'dhcp.@dnsmasq[0].server') " in
+	*'/vpn.test/'*) not_ok 'the forwarder is still there after switching off' ;;
+	*) ok 'switching the tunnel DNS off removes the forwarder' ;;
 esac
 
 # ---------------------------------------------------------------------------

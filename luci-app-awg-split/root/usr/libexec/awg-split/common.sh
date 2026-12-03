@@ -118,15 +118,19 @@ probe_timeout() { uci -q get awgsplit.main.probe_timeout || echo 2; }
 probe_fail_limit() { uci -q get awgsplit.main.probe_fail || echo 2; }
 
 # Run nslookup with a wall-clock bound. Busybox nslookup has no timeout flag,
-# and the watchdog cannot afford to sit on an unreachable resolver. Only the
-# child started here is killed.
-dns_reaches() {
-	local server="$1" out flag pid n timeout
+# and the watchdog cannot afford to sit on an unreachable resolver. The child is
+# started in a subshell that writes a done marker; only that child is killed.
+# The output file is left for the caller to read and remove.
+nslookup_bounded() {
+	local out="$1" host="$2" server="${3:-}" flag pid n timeout
 	state_init
-	out=$(state_file "dnsprobe.$$")
-	flag=$(state_file "dnsprobe.$$.done")
+	flag="$out.done"
 	rm -f "$out" "$flag"
-	( nslookup probe.invalid "$server" >"$out" 2>&1; : > "$flag" ) &
+	if [ -n "$server" ]; then
+		( nslookup "$host" "$server" >"$out" 2>&1; : > "$flag" ) &
+	else
+		( nslookup "$host" >"$out" 2>&1; : > "$flag" ) &
+	fi
 	pid=$!
 	timeout=$(probe_timeout)
 	n=0
@@ -141,13 +145,21 @@ dns_reaches() {
 		return 1
 	fi
 	wait "$pid" 2>/dev/null || true
+	rm -f "$flag"
+	return 0
+}
+
+dns_reaches() {
+	local server="$1" out
+	out=$(state_file "dnsprobe.$$")
+	nslookup_bounded "$out" probe.invalid "$server" || return 1
 	# NXDOMAIN, REFUSED or a real answer all prove the question got there;
 	# only silence means the path is broken.
 	if [ -s "$out" ] && ! grep -qE 'timed out|no servers could be reached' "$out"; then
-		rm -f "$out" "$flag"
+		rm -f "$out"
 		return 0
 	fi
-	rm -f "$out" "$flag"
+	rm -f "$out"
 	return 1
 }
 
@@ -211,29 +223,78 @@ endpoint_address() {
 	echo "$ep"
 }
 
-# Resolve a name through the router's current resolver, bounded like dns_reaches.
-resolve_host() {
-	local host="$1" out flag pid n timeout
-	state_init
-	out=$(state_file "resolve.$$")
-	flag=$(state_file "resolve.$$.done")
-	rm -f "$out" "$flag"
-	( nslookup "$host" >"$out" 2>&1; : > "$flag" ) &
-	pid=$!
-	timeout=$(probe_timeout)
-	n=0
-	while [ ! -f "$flag" ] && [ "$n" -lt "$timeout" ]; do
-		sleep 1
-		n=$((n + 1))
+# ---------------------------------------------------------------------------
+# Endpoint names are resolved by the WAN, never by the tunnel.
+#
+# An AmneziaWG peer may name its server instead of giving an address, and the
+# proto handler hands that name to awg, which resolves it through the system
+# resolver - dnsmasq, which this app points inside the tunnel. Asking the
+# tunnel's own resolver where the tunnel is, is circular: it cannot answer
+# before the tunnel exists, and it goes stale the moment the address moves. A
+# phone client resolves the endpoint with the system resolver first for exactly
+# this reason, and that is the rule here: endpoint names are resolved against
+# the WAN's resolvers only.
+# ---------------------------------------------------------------------------
+
+# The resolvers the WAN handed out. dnsmasq never writes those into
+# /etc/resolv.conf (it points at itself), so its resolvfile is the source. A
+# tunnel resolver is filtered out even if it shows up there.
+upstream_resolvers() {
+	local f s skip
+	f=${AWGSPLIT_RESOLV_CONF:-}
+	if [ -z "$f" ]; then
+		f=$(uci -q get 'dhcp.@dnsmasq[0].resolvfile' 2>/dev/null || true)
+	fi
+	[ -n "$f" ] || f=/tmp/resolv.conf.d/resolv.conf.auto
+	[ -f "$f" ] || f=/etc/resolv.conf
+	[ -f "$f" ] || return 0
+	skip=" $(uci -q get awgsplit.dns.server 2>/dev/null | tr '\n' ' ') "
+	awk '/^[[:space:]]*nameserver/ {print $2}' "$f" | while read -r s; do
+		case "$s" in
+			''|127.*|::1|0.0.0.0) continue ;;
+		esac
+		case "$skip" in
+			*" $s "*) continue ;;
+		esac
+		echo "$s"
 	done
-	if [ ! -f "$flag" ]; then
-		kill "$pid" 2>/dev/null || true
-		wait "$pid" 2>/dev/null || true
-		rm -f "$out" "$flag"
+}
+
+# The address a query answered with, or nothing. The first Address: line is the
+# resolver that answered, so only a line after Name: counts as an answer - a
+# failed query (NXDOMAIN, timeout) must not come back as the resolver's address.
+nslookup_answer() {
+	awk '/^Name:/ {seen = 1} seen && /^Address:/ {a = $2; found = 1}
+	     END {if (found) print a}' "$1"
+}
+
+# The address an endpoint name currently has, asked of the WAN. Returns 1 when
+# no upstream is known or none of them answers - the caller then leaves the
+# tunnel alone, because "cannot resolve right now" is not "the address moved".
+resolve_host() {
+	local host="$1" out resolvers server answer
+	resolvers=$(upstream_resolvers)
+	out=$(state_file "resolve.$$")
+	for server in $resolvers; do
+		if nslookup_bounded "$out" "$host" "$server"; then
+			answer=$(nslookup_answer "$out")
+			if [ -n "$answer" ]; then
+				rm -f "$out"
+				echo "$answer"
+				return 0
+			fi
+		fi
+	done
+	rm -f "$out"
+	# A router with no WAN resolver at all (LAN only) still gets one chance
+	# through the system resolver, which is not inside a tunnel when no tunnel
+	# owns the lookups.
+	if [ -n "$resolvers" ]; then
 		return 1
 	fi
-	wait "$pid" 2>/dev/null || true
-	# The first Address: line is the resolver itself, so take the last one.
-	awk '/^Address:/ {a = $2} END {if (a != "") print a}' "$out"
-	rm -f "$out" "$flag"
+	nslookup_bounded "$out" "$host" || { rm -f "$out"; return 1; }
+	answer=$(nslookup_answer "$out")
+	rm -f "$out"
+	[ -n "$answer" ] || return 1
+	echo "$answer"
 }

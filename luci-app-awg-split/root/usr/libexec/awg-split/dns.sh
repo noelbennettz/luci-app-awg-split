@@ -32,13 +32,21 @@
 # connection that carried none cannot carry lookups; the page says so instead
 # of quietly leaving the router on the normal resolver.
 #
+# One exception, and it is the rule a phone client follows as well: a server
+# whose endpoint is a *name* must have that name resolved by the WAN. Asking the
+# tunnel's resolver where the tunnel is would be circular - it cannot answer
+# before the tunnel exists, and it goes stale the moment the address moves. So
+# every endpoint hostname gets a per-domain forwarder to the WAN resolvers,
+# which dnsmasq keeps honouring while noresolv is in effect.
+#
 # Usage: dns.sh --apply | --set 0|1
 set -u
 
 DNSMASQ='dhcp.@dnsmasq[0]'
 
+LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 # shellcheck source=luci-app-awg-split/root/usr/libexec/awg-split/common.sh
-. /usr/libexec/awg-split/common.sh
+. "$LIB/common.sh"
 
 log() { logger -t awgsplit "$*"; }
 
@@ -90,6 +98,51 @@ route_target() {
 	esac
 }
 
+# Endpoint hostnames of every configured connection, in egress order.
+endpoint_hosts() {
+	local iface sec host
+	for iface in $(uci -q get awgsplit.rules.via 2>/dev/null || true); do
+		sec=$(peer_section "$iface" 2>/dev/null || true)
+		[ -n "$sec" ] || continue
+		host=$(uci -q get "network.$sec.endpoint_host" 2>/dev/null || true)
+		[ -n "$host" ] || continue
+		# An address is used as written; only a name needs a forwarder.
+		is_ip "$host" && continue
+		echo "$host"
+	done | awk '!seen[$0]++'
+}
+
+# dnsmasq keeps honouring a per-domain forwarder even with noresolv=1, which is
+# what makes the endpoint name resolvable while lookups are tunnelled. The
+# tunnel resolver usually knows nothing about the server's name and cannot be
+# asked before the tunnel exists, so this rule sends exactly those questions to
+# the WAN - the same thing a phone client does by resolving the endpoint with
+# its system resolver before connecting.
+#
+# The value is the argument dnsmasq wants (/name/upstream), not the whole line:
+# OpenWrt's init script already writes "server=" in front of every list member.
+endpoint_rules() {
+	local host upstream
+	for host in $(endpoint_hosts); do
+		for upstream in $(upstream_resolvers | head -3); do
+			echo "/$host/$upstream"
+		done
+	done
+}
+
+# Replace the forwarders with the ones the current connections need.
+sync_endpoint_rules() {
+	local rule
+	for rule in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
+		uci -q del_list "$DNSMASQ.server=$rule" 2>/dev/null || true
+	done
+	uci -q delete awgsplit.dns.epserver 2>/dev/null || true
+	for rule in $(endpoint_rules); do
+		uci add_list "$DNSMASQ.server=$rule"
+		uci add_list "awgsplit.dns.epserver=$rule"
+	done
+}
+
 kern_route_ok() {
 	local iface="$1" server="$2"
 	ip route get "$server" 2>/dev/null | grep -q "dev $iface"
@@ -123,6 +176,16 @@ same() {
 		esac
 		kern_route_ok "$iface" "$s" || return 1
 	done
+	# The endpoint forwarders belong to the installed state too: a connection
+	# added since the last switch must not have to wait for one to become
+	# resolvable.
+	[ "$(uci -q get awgsplit.dns.epserver 2>/dev/null || true)" = "$(endpoint_rules)" ] || return 1
+	for s in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
+		case " $have " in
+			*" $s "*) : ;;
+			*) return 1 ;;
+		esac
+	done
 	return 0
 }
 
@@ -142,6 +205,11 @@ restore() {
 	else
 		uci -q delete "$DNSMASQ.noresolv" 2>/dev/null || true
 	fi
+	# The endpoint forwarders were only there to keep names resolvable while
+	# lookups were tunnelled; with the resolver back on the WAN they are noise.
+	for s in $(uci -q get awgsplit.dns.epserver 2>/dev/null || true); do
+		uci -q del_list "$DNSMASQ.server=$s" 2>/dev/null || true
+	done
 	uci commit dhcp
 
 	drop_route_sections
@@ -163,17 +231,22 @@ install() {
 		uci set awgsplit.dns=dns
 		uci set "awgsplit.dns.prev_noresolv=$prev"
 	fi
-	# Replace, never append: the servers move with the connection.
+	# Replace, never append: the servers move with the connection. Removing the
+	# value first also repairs a duplicate left by a hand edit.
 	for s in $(uci -q get awgsplit.dns.server 2>/dev/null || true); do
 		uci -q del_list "$DNSMASQ.server=$s" 2>/dev/null || true
 	done
 	uci -q delete awgsplit.dns.server 2>/dev/null || true
 	for s in $servers; do
+		uci -q del_list "$DNSMASQ.server=$s" 2>/dev/null || true
 		uci add_list "$DNSMASQ.server=$s"
 		uci add_list "awgsplit.dns.server=$s"
 	done
 	uci set "$DNSMASQ.noresolv=1"
 	uci set "awgsplit.dns.iface=$iface"
+	# Endpoint names must keep reaching the WAN resolver while everything else
+	# is asked inside the tunnel.
+	sync_endpoint_rules
 	uci commit dhcp
 	uci commit awgsplit
 

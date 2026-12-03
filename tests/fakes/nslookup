@@ -1,18 +1,25 @@
 #!/bin/sh
 # nslookup [host] [server]
-#   with a server: $STATE/dns.<server> is the answer, or an absent file means
-#   the resolver never replied.
-#   without one:  $STATE/resolve.<host> is the answer (used for endpoint names).
+#   $STATE/resolve.<host>@<server> is the answer for a question asked of one
+#   specific resolver; $STATE/dns.<server> answers for that resolver whatever the
+#   name (the probe uses this); $STATE/resolve.<host> is the system resolver.
+#   A missing file means the resolver never replied.
 host=$1
 server=${2:-}
 if [ -n "$server" ]; then
-	f="${STATE:?}/dns.$server"
+	f1="$STATE/resolve.$host@$server"
+	f2="$STATE/dns.$server"
 else
-	f="$STATE/resolve.$host"
+	f1="$STATE/resolve.$host"
+	f2=''
 fi
-[ -f "$f" ] || {
-	echo ';; connection timed out; no servers could be reached' >&2
+if [ -n "$f1" ] && [ -f "$f1" ]; then
+	cat "$f1"
 	exit 1
-}
-cat "$f"
+fi
+if [ -n "$f2" ] && [ -f "$f2" ]; then
+	cat "$f2"
+	exit 1
+fi
+echo ';; connection timed out; no servers could be reached' >&2
 exit 1
