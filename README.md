@@ -1,8 +1,10 @@
 # luci-app-awg-split
 
-One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf`, press
-Add, and the tunnel is created, brought up and listed under the name the client
-gave the server. The first connection starts in all-traffic mode, so the VPN
+One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf` (or
+drop the file on the box), press Add, and the tunnel is created, brought up and
+listed under the name the client gave the server. A link that carries several
+servers is offered as a list to tick, not silently reduced to the first one. The
+first connection starts in all-traffic mode, so the VPN
 works without a second step; later connections join the egress order. The page
 is three blocks: **Connections** (paste, state, settings), **Split routing**
 (IPv4/IPv6 by address, and which devices it applies to), and **Failover**
@@ -62,8 +64,8 @@ build must stay on an older UI.
 
 | Part | What it does |
 | --- | --- |
-| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing (destinations and the devices they apply to, with a lookup for names), failover with the two DNS switches, diagnosis |
-| `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
+| `htdocs/.../view/awg-split/overview.js` | the single page: connections (paste, drop a file, pick from a link that holds several), split routing (destinations and the devices they apply to, with a lookup for names), failover with the two DNS switches, diagnosis |
+| `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from, and `parseAll()` returns one result per server a link carries |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell); every value is checked before the first write, and the name the client gave the server becomes the display name |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
@@ -159,7 +161,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 ## Design rules this follows
 
 - No internal vocabulary on screen: no `proto`, `handshake`, `CIDR`, `nftset`.
-- A paste never fails as a whole: unreadable lines are reported and kept.
+- A paste never fails as a whole: unreadable lines are reported and kept. A
+  file dropped on the box is the same text, read and checked before Add.
+- A link that carries several servers is a list to tick, not a silent "the first
+  one is used": a backup link is what a user actually has.
 - Every action takes effect immediately; there is no Save/Apply to forget, and
   that includes the egress order, the fail-open switch and the split list. The
   list is written once the typing stops (and only when every line parses), so a
@@ -269,10 +274,12 @@ Resolve the name and paste the address instead.
   yourself (`list server` in `/etc/config/dhcp`), dnsmasq still uses those and
   names keep resolving — the app does not delete your configuration. The switch
   covers the resolver the app manages.
-- **A fresh install is only refused after the first round.** The installed or
-  refused resolver state lives in dnsmasq's own UCI, so it survives a reboot;
-  but a router that has never had a `dns.sh` run answers normally until the
-  watchdog's first round, at most `probe_interval` seconds.
+- **A fresh install is only refused once the watchdog has run.** The installed
+  or refused resolver state lives in dnsmasq's own UCI, so it survives a
+  reboot; the watchdog's first round is what writes it, and that round runs as
+  the service starts — procd starts it at boot, and the package's postinst
+  restarts it on install — not one `probe_interval` later. The window is the
+  seconds before that, or however long the service is stopped by hand.
 - **A connection without a DNS line cannot carry lookups.** With `dns_tunnel`
   on, that means the refusal above rather than a quiet fall back to the WAN; add
   a `DNS =` line to the paste, or turn the DNS fallback on.

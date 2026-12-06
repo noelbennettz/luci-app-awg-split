@@ -261,16 +261,11 @@ function decodeVpnLink(text) {
 	return JSON.parse(atob(b64));
 }
 
-function parseVpnLink(text) {
-	var json, errors = [], warnings = [];
-	try {
-		json = decodeVpnLink(text);
-	} catch (e) {
-		return { source: 'vpn', errors: [{ message:
-			_('This does not decode as a vpn:// link (bad Base64 or JSON). Copy the whole link, including the part after the last "=".') }],
-			warnings: [] };
-	}
-
+/* One decoded link, or one container of it. The parser only ever handles one
+ * connection; how many the paste carried is the caller's question, which is
+ * what parseAll() below is for. */
+function parseVpnJson(json) {
+	var errors = [], warnings = [];
 	var containers = json.containers || [];
 	if (containers.length === 0)
 		return { source: 'vpn', errors: [{ message:
@@ -370,6 +365,61 @@ function parseVpnLink(text) {
 	return result;
 }
 
+function parseVpnLink(text) {
+	var json;
+	try {
+		json = decodeVpnLink(text);
+	} catch (e) {
+		return { source: 'vpn', errors: [{ message:
+			_('This does not decode as a vpn:// link (bad Base64 or JSON). Copy the whole link, including the part after the last "=".') }],
+			warnings: [] };
+	}
+	return parseVpnJson(json);
+}
+
+/* Every connection a paste carries. AmneziaVPN's backup link can hold a dozen
+ * servers, and "the first one is used" throws away the rest of what the user
+ * just pasted. Each container goes through the same parser the single-link
+ * path uses, so the embedded conf, the JSON fallback and every check stay in
+ * one place. */
+function parseAll(text) {
+	var t = String(text || '').trim();
+	if (!/^vpn:\/\//i.test(t))
+		return [ parseAny(t) ];
+
+	var json;
+	try {
+		json = decodeVpnLink(t);
+	} catch (e) {
+		return [ parseVpnLink(t) ];
+	}
+
+	var containers = json.containers || [];
+	if (containers.length <= 1)
+		return [ parseVpnJson(json) ];
+
+	var results = containers.map(function (c) {
+		return parseVpnJson({
+			description: json.description,
+			hostName: json.hostName,
+			dns1: json.dns1,
+			containers: [ c ]
+		});
+	});
+
+	/* Two servers with the same name are two rows a user cannot tell apart;
+	 * the endpoint is the only thing that differs. */
+	var seen = {};
+	results.forEach(function (r) {
+		if (!r.label)
+			return;
+		if (seen[r.label])
+			r.label = cleanLabel(r.label + ' · ' + (r.peer.endpoint_host || ''));
+		seen[r.label] = true;
+	});
+	return results;
+}
+
 function parseAny(text) {
 	var t = String(text || '').trim();
 	if (t.length === 0)
@@ -387,6 +437,7 @@ function parseAny(text) {
 
 return baseclass.extend({
 	parseAny: parseAny,
+	parseAll: parseAll,
 	parseVpnLink: parseVpnLink,
 	parseConf: parseConf
 });

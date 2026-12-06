@@ -50,6 +50,10 @@ var STYLE = [
 	'.awg-paste{width:100%;box-sizing:border-box;min-height:0;font-family:var(--font-mono,monospace);font-size:.9em}',
 	'.awg-paste-wrap{margin-top:14px}',
 	'.awg-paste-actions{margin-top:6px}',
+	/* The drop target is the whole paste block, not just the textarea: a file
+	 * dragged from a folder usually lands a centimetre off. */
+	'.awg-drop{outline:2px dashed var(--border-color-low,rgba(128,128,128,.5));outline-offset:4px;border-radius:8px}',
+	'.awg-pick{margin:6px 0;flex-wrap:wrap}',
 	'.awg-modes{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0}',
 	'.awg-mode{display:flex;align-items:center;gap:6px;cursor:pointer}',
 	'.awg-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}',
@@ -461,11 +465,52 @@ return view.extend({
 		// thing on this page that must never be a no-op.
 		this.addButton.addEventListener('click', function () { self.addTunnel(); });
 
+		/* The file AmneziaVPN saved is the same text as a paste, so reading it
+		 * into the box is the whole feature; a hidden input keeps the button
+		 * looking like the rest of the page instead of like a browser form. */
+		this.fileInput = E('input', {
+			'type': 'file',
+			'accept': '.conf,.txt,text/plain',
+			'style': 'display:none'
+		});
+		this.fileInput.addEventListener('change', function () {
+			self.loadFile(this.files && this.files[0]);
+			/* Cleared so choosing the same file twice fires again. */
+			this.value = '';
+		});
+		this.fileButton = E('button', { 'class': 'cbi-button cbi-button-neutral' },
+			[ _('Choose a file…') ]);
+		this.fileButton.addEventListener('click', function () { self.fileInput.click(); });
+
 		this.pasteBody = E('div', { 'style': hasAny ? 'display:none' : '' }, [
 			this.pasteBox,
-			E('div', { 'class': 'awg-paste-actions' }, [ this.addButton ]),
+			E('div', { 'class': 'awg-paste-actions' },
+				[ this.addButton, this.fileButton, this.fileInput ]),
 			this.feedback
 		]);
+
+		/* Dropping a file on the box is the same gesture without the copy.
+		 * Both drag events are cancelled, or the browser opens the file
+		 * instead of handing it over. */
+		[ 'dragenter', 'dragover' ].forEach(function (ev) {
+			self.pasteBody.addEventListener(ev, function (e) {
+				e.preventDefault();
+				self.pasteBody.className = 'awg-drop';
+			});
+		});
+		[ 'dragleave', 'dragend' ].forEach(function (ev) {
+			self.pasteBody.addEventListener(ev, function (e) {
+				e.preventDefault();
+				self.pasteBody.className = '';
+			});
+		});
+		this.pasteBody.addEventListener('drop', function (e) {
+			e.preventDefault();
+			self.pasteBody.className = '';
+			var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+			if (f)
+				self.loadFile(f);
+		});
 
 		/* Once there is a connection on the page the empty paste box is just a
 		 * wall of blank space; collapse it behind a button until it is wanted. */
@@ -510,16 +555,134 @@ return view.extend({
 		this.pasteToggle.textContent = _('Add another connection');
 	},
 
+	/* A file is the same text as a paste: read it into the box and say now,
+	 * before Add is pressed, whether it parses. */
+	loadFile: function (file) {
+		var self = this;
+		if (!file)
+			return;
+		var reader = new FileReader();
+		reader.onload = function () {
+			self.pasteBox.value = String(reader.result || '');
+			var results = awgimport.parseAll(self.pasteBox.value);
+			if (results.length > 1)
+				self.showPicker(results);
+			else if (results[0].errors && results[0].errors.length)
+				self.showFeedback(results[0]);
+			else
+				self.showFeedback({ warnings: results[0].warnings || [] },
+					_('Read %s.').format(file.name));
+			self.pasteBox.focus();
+		};
+		reader.onerror = function () {
+			ui.addNotification(null, E('p', {}, [
+				_('Could not read that file.')
+			]), 'danger');
+		};
+		reader.readAsText(file);
+	},
+
+	/* One paste can carry one connection or a dozen: a vpn:// link from
+	 * AmneziaVPN's backup is a list of servers. Everything below works on one
+	 * parsed connection; the picker decides how many of them are added. */
 	addTunnel: function () {
 		var self = this;
-		var parsed = awgimport.parseAny(this.pasteBox.value);
+		var results = awgimport.parseAll(this.pasteBox.value);
 
+		if (results.length > 1) {
+			this.showPicker(results);
+			return Promise.resolve();
+		}
+
+		var parsed = results[0];
 		if (parsed.errors && parsed.errors.length) {
 			this.showFeedback(parsed);
 			this.pasteBox.focus();
 			return Promise.resolve();
 		}
+		return this.addOne(parsed);
+	},
 
+	/* A link with several servers: tick the ones to add. The first is ticked
+	 * already - it is what this page used to do on its own - and a container
+	 * that cannot be parsed is shown with its reason instead of a checkbox
+	 * that would fail. */
+	showPicker: function (results) {
+		var self = this;
+		while (this.feedback.firstChild)
+			this.feedback.removeChild(this.feedback.firstChild);
+
+		this.feedback.appendChild(E('div', { 'class': 'awg-route-note' }, [
+			_('This link contains %d connections. Tick the ones to add.')
+				.format(results.length)
+		]));
+
+		var picks = [];
+		results.forEach(function (r, idx) {
+			var usable = !(r.errors && r.errors.length);
+			var cb = E('input', { 'type': 'checkbox' });
+			cb.checked = idx === 0 && usable;
+			cb.disabled = !usable;
+			picks.push({ box: cb, result: r });
+			self.feedback.appendChild(E('label', { 'class': 'awg-mode awg-pick' }, [
+				cb, ' ',
+				E('strong', {}, [ (idx + 1) + '. ' + (r.label || r.peer.endpoint_host || '') ]),
+				r.peer.endpoint_host
+					? E('span', { 'class': 'awg-server' },
+						[ r.peer.endpoint_host + ':' + (r.peer.endpoint_port || '') ])
+					: '',
+				usable ? '' : E('span', { 'class': 'awg-error' }, [ ' — ' + r.errors[0].message ])
+			]));
+		});
+
+		var btn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Add') ]);
+		btn.addEventListener('click', function () { self.addChosen(picks, btn); });
+		this.feedback.appendChild(E('div', { 'class': 'awg-paste-actions' }, [ btn ]));
+	},
+
+	/* Added one after another: each one needs its own name, and the name for
+	 * the next is only free once the previous add has landed. */
+	addChosen: function (picks, btn) {
+		var self = this;
+		var chosen = picks.filter(function (p) { return p.box.checked; });
+		if (chosen.length === 0) {
+			ui.addNotification(null, E('p', {}, [
+				_('Tick at least one connection first.')
+			]), 'warning');
+			return Promise.resolve();
+		}
+
+		btn.disabled = true;
+		this.addButton.disabled = true;
+		var chain = Promise.resolve();
+		var added = 0;
+		chosen.forEach(function (p) {
+			chain = chain.then(function () {
+				return self.addOne(p.result, true).then(function (ok) {
+					if (ok)
+						added++;
+				});
+			});
+		});
+
+		return chain.then(function () {
+			self.pasteBox.value = '';
+			self.collapsePaste();
+			ui.addNotification(null, E('p', {}, [
+				_('%d connections were added.').format(added)
+			]), added ? 'success' : 'danger');
+			return self.reload();
+		}).then(function () {
+			btn.disabled = false;
+			self.addButton.disabled = false;
+		});
+	},
+
+	/* Add one parsed connection. `quiet` suppresses the per-connection toast,
+	 * which is what the picker uses when several are added at once; the return
+	 * value is what lets it count them. */
+	addOne: function (parsed, quiet) {
+		var self = this;
 		var wasEmpty = awgIfaces().length === 0;
 		var hasPolicy = !!uci.get('pbr', 'awgsplit_main', 'interface');
 		var hasList = !!(uci.get('awgsplit', 'rules', 'dest') ||
@@ -581,11 +744,13 @@ return view.extend({
 				if (res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() ||
 						_('the helper exited with code %d').format(res.code));
-				self.pasteBox.value = '';
-				if (parsed.warnings && parsed.warnings.length)
-					self.showFeedback({ warnings: parsed.warnings });
-				else
-					self.collapsePaste();
+				if (!quiet) {
+					self.pasteBox.value = '';
+					if (parsed.warnings && parsed.warnings.length)
+						self.showFeedback({ warnings: parsed.warnings });
+					else
+						self.collapsePaste();
+				}
 
 				/* The usual first-run expectation is that a pasted VPN is now
 				 * the VPN. With no policy at all nothing would use it, so the
@@ -603,23 +768,28 @@ return view.extend({
 								]), 'success');
 							return self.reload();
 						});
-					});
+					}).then(function () { return true; });
 				}
 
-				ui.addNotification(null, E('p', {}, [
-					_('%s was added and is connecting.').format(name)
-				]), 'success');
+				if (!quiet)
+					ui.addNotification(null, E('p', {}, [
+						_('%s was added and is connecting.').format(name)
+					]), 'success');
 				/* The new tunnel joins the egress order; without persisting it
 				 * the watchdog would never see it (the Apply button is gone). */
 				return self.reload().then(function () {
 					return self.applyFailover();
-				});
+				}).then(function () { return true; });
 			})
 			.catch(function (err) {
 				self.showFeedback({ errors: [{ message:
 					_('The router rejected the change: %s').format(err && err.message || err) }] });
+				return false;
 			})
-			.then(function () { self.addButton.disabled = false; });
+			.then(function (ok) {
+				self.addButton.disabled = false;
+				return ok;
+			});
 	},
 
 	renderSplit: function () {

@@ -216,6 +216,45 @@ test('import: a port from the link JSON is held to the same range', () => {
 	assert.match(String(r.errors[0].message), /host:port/);
 });
 
+test('import: a link with several servers yields one result per server', () => {
+	const mkc = (host, desc) => {
+		const c = { port: 51820,
+			awg: { last_config: JSON.stringify({ config: CONF.replace('vpn.example.com', host) }) } };
+		if (desc) c.description = desc;
+		return c;
+	};
+	const json = { description: 'Home',
+		containers: [ mkc('a.example'), mkc('b.example'), mkc('c.example') ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8').toString('base64url');
+	const results = awgimport.parseAll(link);
+	assert.equal(results.length, 3);
+	assert.deepEqual(results.map(r => r.peer.endpoint_host),
+		[ 'a.example', 'b.example', 'c.example' ]);
+	assert.ok(results.every(r => r.errors.length === 0));
+	/* Same name on every server is a row a user cannot tell apart. */
+	assert.equal(results[0].label, 'Home');
+	assert.equal(results[1].label, 'Home · b.example');
+});
+
+test('import: parseAll passes one connection and a .conf straight through', () => {
+	const one = { containers: [ { awg: { last_config: JSON.stringify({ config: CONF }) } } ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(one), 'utf8').toString('base64url');
+	assert.equal(awgimport.parseAll(link).length, 1);
+	assert.equal(awgimport.parseAll(CONF).length, 1);
+	assert.equal(awgimport.parseAll(CONF)[0].source, 'conf');
+	assert.deepEqual(awgimport.parseAll(''), [ awgimport.parseAny('') ]);
+});
+
+test('import: parseAny still says when it only used the first connection', () => {
+	const mkc = host => ({ awg: { last_config: JSON.stringify({ config: CONF }) },
+		port: 51820, description: host });
+	const json = { containers: [ mkc('a'), mkc('b') ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8').toString('base64url');
+	const r = awgimport.parseAny(link);
+	assert.equal(r.peer.endpoint_host, 'vpn.example.com');
+	assert.ok(r.warnings.some(w => /2 connections/.test(String(w.message))));
+});
+
 test('import: parseAny routes each input to the right parser', () => {
 	assert.equal(awgimport.parseAny(CONF).source, 'conf');
 	assert.match(String(awgimport.parseAny('').errors[0].message), /Nothing was pasted/);
