@@ -91,7 +91,8 @@ manual_down() { [ -f "$(state_file "manual.$1")" ]; }
 state_forget() {
 	rm -f "$(state_file "manual.$1")" "$(state_file "attempts.$1")" \
 		"$(state_file "next.$1")" "$(state_file "probe_fail.$1")" \
-		"$(state_file "dead.$1")" 2>/dev/null || true
+		"$(state_file "dead.$1")" "$(state_file "rtt.$1")" \
+		"$(state_file "restarts.$1")" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
@@ -164,12 +165,22 @@ dns_reaches() {
 }
 
 probe_ok() {
-	local iface="$1" target timeout route
+	local iface="$1" target timeout route out rtt ms
 	target=$(probe_target "$iface")
 	[ -n "$target" ] || return 2
 	timeout=$(probe_timeout)
 
-	if ping -I "$iface" -c 1 -W "$timeout" "$target" >/dev/null 2>&1; then
+	if out=$(ping -I "$iface" -c 1 -W "$timeout" "$target" 2>/dev/null); then
+		# Round-trip time, kept for the page: it is the only number that says
+		# one server is closer than the other. Whole milliseconds, 0 when the
+		# output does not carry a time (a non-GNU ping).
+		rtt=$(printf '%s\n' "$out" | sed -n 's/.*time=\([0-9][0-9.]*\).*/\1/p' | head -n 1)
+		ms=0
+		case "$rtt" in
+			''|*[!0-9.]*) : ;;
+			*) ms=$(printf '%.0f' "$rtt" 2>/dev/null || echo 0) ;;
+		esac
+		state_set_num "rtt.$iface" "$ms"
 		return 0
 	fi
 	# The kernel needs to be told the family for an IPv6 resolver.
@@ -178,11 +189,19 @@ probe_ok() {
 		*)   route=$(ip route get "$target" 2>/dev/null) ;;
 	esac
 	if printf '%s\n' "$route" | grep -q "dev $iface"; then
-		dns_reaches "$target" && return 0
+		if dns_reaches "$target"; then
+			# Answered, but ICMP is filtered: the latency is unknown, and a
+			# stale number under a green row would be a lie.
+			state_set_num "rtt.$iface" 0
+			return 0
+		fi
+		state_set_num "rtt.$iface" 0
 		return 1
 	fi
 	# No ICMP answer and no route to test DNS over: an ICMP-filtered server
-	# would look identical to a dead one, so do not punish it.
+	# would look identical to a dead one, so do not punish it. The latency is
+	# unknown either way, so the number from the last ICMP answer goes with it.
+	state_set_num "rtt.$iface" 0
 	return 2
 }
 

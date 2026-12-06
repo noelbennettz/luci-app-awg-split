@@ -84,6 +84,8 @@ done
 # dest_addr is read into a variable and passed around, never as a quoted option
 # name; a rename would still remove this spelling entirely.
 check "$tmp/pbr" 'dest_addr' 'policy dest_addr'
+# The device side of the same policy: the page's "only these devices".
+check "$tmp/pbr" 'src_addr' 'policy src_addr'
 
 echo
 echo "pbr: the global options apply.sh writes"

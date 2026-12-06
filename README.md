@@ -5,14 +5,14 @@ Add, and the tunnel is created, brought up and listed under the name the client
 gave the server. The first connection starts in all-traffic mode, so the VPN
 works without a second step; later connections join the egress order. The page
 is three blocks: **Connections** (paste, state, settings), **Split routing**
-(IPv4/IPv6 by address), and **Failover** (egress order, the fallback choice,
-and whether the router's own name lookups go through the tunnel). A row shows a
-diagnosis button when its tunnel looks wrong, so "it does not connect" leads to
-a sentence rather than a log hunt. The watchdog checks
-more than the handshake: it sends a probe into each tunnel (ICMP, then a DNS
-question to the tunnel's own resolver), treats a tunnel that stops passing
-traffic as unusable, and restarts a broken one with exponential backoff after
-resolving its endpoint name again.
+(IPv4/IPv6 by address, and which devices it applies to), and **Failover**
+(egress order, the fallback choice, and whether the router's own name lookups
+go through the tunnel). A row shows a diagnosis button when its tunnel looks
+wrong, so "it does not connect" leads to a sentence rather than a log hunt. The
+watchdog checks more than the handshake: it sends a probe into each tunnel
+(ICMP, then a DNS question to the tunnel's own resolver), treats a tunnel that
+stops passing traffic as unusable, and restarts a broken one with exponential
+backoff after resolving its endpoint name again.
 
 This repository is an OpenWrt **feed**: the package sits in `luci-app-awg-split/`,
 so a firmware build adds it with one `src-git` line instead of vendoring the
@@ -62,21 +62,22 @@ build must stay on an older UI.
 
 | Part | What it does |
 | --- | --- |
-| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the two DNS switches, diagnosis |
+| `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing (destinations and the devices they apply to, with a lookup for names), failover with the two DNS switches, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
 | `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell); every value is checked before the first write, and the name the client gave the server becomes the display name |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
-| `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list; it names the connection that carries traffic (egress order first, health second), not whichever one UCI happens to list first |
+| `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's lists - the destinations, and optionally the devices they apply to; it names the connection that carries traffic (egress order first, health second), not whichever one UCI happens to list first |
 | `root/usr/libexec/awg-split/set-egress.sh` | the egress order and the traffic fallback choice, without touching the split list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff |
 | `root/usr/libexec/awg-split/link.sh` | the row's Connect/Disconnect; a manual disconnect is not undone by the watchdog |
 | `root/usr/libexec/awg-split/dns.sh` | send the router's own name lookups through the tunnel that carries traffic; when nothing can answer them, refuse them unless `dns_fallback` is on. Endpoint names always go to the WAN, and a restart that leaves dnsmasq dead is rolled back |
 | `root/usr/libexec/awg-split/common.sh` | what more than one helper needs: handshake health, the probe, endpoint re-resolution, runtime state and pbr's interface whitelist; sourced, never run |
 | `root/usr/libexec/awg-split/diag.sh` | facts only; the page turns them into a sentence |
-| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the resolver is inside the tunnel, and which tunnels the probe demoted |
+| `root/usr/libexec/awg-split/resolve.sh` | turns the names a user pasted into the addresses the split list needs, asked of the WAN resolvers; one line per name |
+| `root/usr/libexec/awg-split/status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the resolver is inside the tunnel, which tunnels the probe demoted or the user switched off, and the numbers the rows show: round-trip time, restart count, when the policy last moved |
 | `root/usr/share/rpcd/acl.d/` | the ACLs the page needs (uci, exec, ubus dump) |
 | `root/usr/share/luci/menu.d/` | the menu entry (*Network → AmneziaWG*) |
 | `root/etc/init.d/awgsplit` | procd: keeps the watchdog running, enabled by the package's postinst |
@@ -145,6 +146,7 @@ script can drive them too.
 | `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic |
 | `awgsplit.main.dns_fallback` | `0` | when no connection can answer lookups, use the normal resolver instead of refusing them. Separate from `fail_open` on purpose: traffic may fall back while lookups do not |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
+| `awgsplit.rules.src` / `src6` | — | the devices the policy applies to, by address or network; empty means every device on the network |
 | `awgsplit.rules.via` | — | egress order; the first tunnel that handshakes and answers a probe wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `awgsplit.dns.epserver` | — | the per-domain forwarders that keep endpoint **names** resolvable while lookups are tunnelled — managed by `dns.sh`, not meant to be edited |
@@ -197,6 +199,14 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   refreshes the forwarders before the new interface's first `ifup`.
 - Address-only routing: the list is what routes, not a DNS lookup, so nothing
   depends on which resolver a client uses.
+- **A name in the list gets one step of help, not a rule that cannot work.**
+  The page refuses a domain because an address is what routes, and offers to
+  look the names up on the WAN and put the addresses in their place. What is
+  left in the box after that is exactly what will be routed.
+- **The devices can be narrowed without leaving the page.** pbr matches the
+  source as well as the destination, so the same list can mean "these
+  destinations, for these devices", and all-traffic mode can mean "everything
+  for the TV only". Empty is every device, which is pbr's own default.
 - The one hand-off to the standard interface page is explained first, because
   that page stages changes and can delete the connection this page routes.
 - Removing a connection keeps the split list; it is the part a user retyped
@@ -204,6 +214,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 - Remove lives at the bottom of *Settings* and stays disabled while the tunnel
   is up, so a live connection cannot be deleted by one stray click on the row;
   the note under it says to disconnect first.
+- **The numbers on a row are measurements, not estimates.** The round-trip time
+  is the probe that decided the tunnel is working, the restart count is what
+  the watchdog actually did, and both disappear instead of going stale when
+  the measurement behind them stops passing.
 - Fail closed by default: a dead tunnel drops the listed destinations instead of
   leaking them, and keeps name lookups inside the tunnel instead of resolving
   them over the WAN.
@@ -270,6 +284,9 @@ Resolve the name and paste the address instead.
   others wait in the egress order.
 - **Address-only split routing.** Domain lists and the DNS hijacking they need
   were dropped on purpose (the firmware repository's design notes explain why).
+  The page can look a pasted name up and put the address in its place, but that
+  is one address out of however many the name has, taken at that moment - a
+  company with a CDN and rotating addresses will move out from under it.
 - **DNS follows the tunnel, not the split list.** Lookups are all-or-nothing:
   there is no resolver per destination. A connection whose file had no `DNS =`
   line cannot carry them; with the DNS fallback off that means the refusal

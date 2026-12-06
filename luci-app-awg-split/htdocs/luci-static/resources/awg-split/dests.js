@@ -117,6 +117,10 @@ function classify(tok, lineNo, out) {
 	}
 
 	if (domainLike(tok)) {
+		/* Kept aside as well as reported: the page can look these up on the
+		 * WAN and replace them with addresses, which is the one thing a user
+		 * who pasted a name actually wants. */
+		out.domains.push(tok);
 		out.errors.push({ line: lineNo, text: tok,
 			message: _('"$" is a domain name; this router splits by address only. Resolve it and paste the address instead.').replace('$', tok) });
 		return;
@@ -127,7 +131,7 @@ function classify(tok, lineNo, out) {
 }
 
 function parseList(text) {
-	var out = { v4: [], v6: [], errors: [], warnings: [] };
+	var out = { v4: [], v6: [], domains: [], errors: [], warnings: [] };
 	var seen = {};
 	var lines = String(text || '').split(/\r?\n/);
 

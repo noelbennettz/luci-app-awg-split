@@ -54,6 +54,9 @@ apply_state() {
 	# policy that names an unknown interface is rejected.
 	sync_supported_ifaces
 	"$PBR_INIT" reload >/dev/null 2>&1 || true
+	# The page says "switched 3 minutes ago" from this, which is the only sign
+	# a user gets that failover did something while they were not looking.
+	state_set_num last_switch "$(date +%s)"
 	log "policy -> $iface (enabled=$enabled)"
 }
 
@@ -78,6 +81,10 @@ backoff_delay() {
 recover_iface() {
 	local iface="$1"
 	log "restarting $iface"
+	# Counted for the page: a server that needs restarting every few minutes is
+	# a different problem from one that dropped once.
+	state_set_num "restarts.$iface" \
+		"$(( $(state_get_num "restarts.$iface") + 1 ))"
 	ifdown "$iface" >/dev/null 2>&1 || true
 	sleep 1
 	ifup "$iface" >/dev/null 2>&1 || true

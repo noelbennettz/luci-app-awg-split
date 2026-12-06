@@ -1,12 +1,16 @@
 #!/bin/sh
-# ping -I <iface> ... <target>: success is "1" in $STATE/ping.<iface>.
+# ping -I <iface> ... <target>: success is "1" in $STATE/ping.<iface>. The answer
+# carries a round-trip time because the probe reads it for the page; PING_TIME
+# overrides the number so a test can check what ends up there.
 iface=''
+target=''
 while [ $# -gt 0 ]; do
-	if [ "$1" = "-I" ]; then
-		iface=$2
-		shift 2
-		continue
-	fi
-	shift
+	case "$1" in
+		-I) iface=$2; shift 2; continue ;;
+		-*) shift; continue ;;
+		*) target=$1; shift ;;
+	esac
 done
-[ "$(cat "${STATE:?}/ping.$iface" 2>/dev/null || echo 0)" = 1 ]
+[ "$(cat "${STATE:?}/ping.$iface" 2>/dev/null || echo 0)" = 1 ] || exit 1
+echo "64 bytes from ${target:-0.0.0.0}: seq=0 ttl=64 time=${PING_TIME:-4.3} ms"
+exit 0

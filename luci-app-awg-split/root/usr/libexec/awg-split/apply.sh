@@ -10,6 +10,7 @@
 # evaluates it.
 #
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
+#                 [--src LIST] [--src6 LIST]
 # The egress order and fail-open have their own helper (set-egress.sh); this
 # one keeps whatever they last wrote.
 set -e
@@ -24,6 +25,8 @@ IFACE=''
 MODE='split'
 V4=''
 V6=''
+SRC=''
+SRC6=''
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -31,6 +34,8 @@ while [ $# -gt 0 ]; do
 		--mode)  MODE=$2; shift 2 ;;
 		--v4)    V4=$2; shift 2 ;;
 		--v6)    V6=$2; shift 2 ;;
+		--src)   SRC=$2; shift 2 ;;
+		--src6)  SRC6=$2; shift 2 ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -54,11 +59,11 @@ check_prefix() {
 	esac
 }
 set -f
-for d in $V4 $V6; do
+for d in $V4 $V6 $SRC $SRC6; do
 	check_prefix "$d"
 done
 set +f
-case "$V4$V6" in
+case "$V4$V6$SRC$SRC6" in
 	*' '*|*'	'*) die "invalid destination: whitespace inside a prefix" ;;
 esac
 
@@ -68,7 +73,7 @@ esac
 
 POLICY=awgsplit_main
 has_v6=0
-if [ -n "$V6" ]; then
+if [ -n "$V6" ] || [ -n "$SRC6" ]; then
 	has_v6=1
 fi
 if [ "$MODE" = 'global' ]; then
@@ -154,6 +159,17 @@ printf '%s\n' "$V6" | while IFS= read -r d; do
 	[ -n "$d" ] || continue
 	uci add_list "awgsplit.rules.dest6=$d"
 done
+# The device side, kept next to the destination list so a re-apply does not
+# lose it: the page sends both every time, a scripted caller that omits it
+# means "every device".
+printf '%s\n' "$SRC" | while IFS= read -r d; do
+	[ -n "$d" ] || continue
+	uci add_list "awgsplit.rules.src=$d"
+done
+printf '%s\n' "$SRC6" | while IFS= read -r d; do
+	[ -n "$d" ] || continue
+	uci add_list "awgsplit.rules.src6=$d"
+done
 uci commit awgsplit
 
 # ---- the pbr policy -------------------------------------------------------
@@ -179,6 +195,18 @@ else
 		uci add_list "pbr.$POLICY.dest_addr=$d"
 	done
 fi
+
+# The source side. An empty list is pbr's own meaning for "any source", so the
+# policy keeps covering the whole LAN; a non-empty one narrows it to those
+# devices, which is also how all-traffic mode becomes "these devices only".
+printf '%s\n' "$SRC" | while IFS= read -r d; do
+	[ -n "$d" ] || continue
+	uci add_list "pbr.$POLICY.src_addr=$d"
+done
+printf '%s\n' "$SRC6" | while IFS= read -r d; do
+	[ -n "$d" ] || continue
+	uci add_list "pbr.$POLICY.src_addr=$d"
+done
 
 uci set pbr.config.enabled=1
 uci set pbr.config.strict_enforcement=1

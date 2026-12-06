@@ -84,5 +84,38 @@ for f in "$(state_dir)"/dead.*; do
 done
 dead=${dead# }
 
-printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dns_blocked":%d,"dead":"%s"}\n' \
-	"$running" "$rules" "$applied" "$dns" "$dns_blocked" "$dead"
+# Tunnels the user took down by hand. "Not connected" would describe a broken
+# tunnel; these are working ones that somebody switched off, and they come back
+# at the next restart, which is what the page says.
+manual=''
+for f in "$(state_dir)"/manual.*; do
+	[ -f "$f" ] || continue
+	manual="$manual ${f##*/manual.}"
+done
+manual=${manual# }
+
+# The probe's round-trip time per tunnel, in whole milliseconds, and how often
+# the watchdog has restarted it. Both are whatever the last round measured: a
+# number that is not current is worse than none, so a failed probe clears it.
+rtt=''
+restarts=''
+for f in "$(state_dir)"/rtt.* "$(state_dir)"/restarts.*; do
+	[ -f "$f" ] || continue
+	key=${f##*/}
+	name=${key#*.}
+	value=$(cat "$f" 2>/dev/null || true)
+	case "$value" in
+		''|*[!0-9]*) continue ;;
+	esac
+	[ "$value" -gt 0 ] || continue
+	case "$key" in
+		rtt.*) rtt="$rtt $name=$value" ;;
+		restarts.*) restarts="$restarts $name=$value" ;;
+	esac
+done
+rtt=${rtt# }
+restarts=${restarts# }
+last_switch=$(state_get_num last_switch)
+
+printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dns_blocked":%d,"dead":"%s","manual":"%s","rtt":"%s","restarts":"%s","last_switch":%d}\n' \
+	"$running" "$rules" "$applied" "$dns" "$dns_blocked" "$dead" "$manual" "$rtt" "$restarts" "$last_switch"

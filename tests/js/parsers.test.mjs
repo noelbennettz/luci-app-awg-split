@@ -70,6 +70,16 @@ test('dests: a domain is refused with advice, not silently dropped', () => {
 	assert.match(String(r.errors[0].message), /Resolve it and paste the address/);
 });
 
+test('dests: domains are reported separately as well as refused', () => {
+	/* The page offers to look a name up; that needs the list of names, not
+	 * only the error message that describes them. */
+	const r = dests.parseList('1.2.3.0/24\nexample.com\nshop.example.org # comment');
+	assert.deepEqual(r.domains, [ 'example.com', 'shop.example.org' ]);
+	assert.equal(r.errors.length, 2);
+	assert.deepEqual(r.v4, [ '1.2.3.0/24' ]);
+	assert.deepEqual(dests.parseList('1.2.3.4').domains, []);
+});
+
 test('dests: out-of-range prefixes are reported', () => {
 	assert.equal(dests.parseList('1.2.3.0/33').errors.length, 1);
 	assert.equal(dests.parseList('2001:db8::/129').errors.length, 1);

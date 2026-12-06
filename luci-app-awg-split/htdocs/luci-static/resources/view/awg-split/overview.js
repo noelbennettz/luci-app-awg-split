@@ -114,6 +114,18 @@ function listOf(v) {
 	return Array.isArray(v) ? v : [ v ];
 }
 
+/* status.sh answers with "awg0=41 awg1=23" for the per-connection numbers -
+ * the shell has no JSON writer - so a single value is either there or not. */
+function mapOf(v) {
+	var out = {};
+	String(v === undefined || v === null ? '' : v).split(/\s+/).forEach(function (kv) {
+		var i = kv.indexOf('=');
+		if (i > 0)
+			out[kv.substring(0, i)] = kv.substring(i + 1);
+	});
+	return out;
+}
+
 /* netifd's default for 'auto' is yes, so a missing option means "on" - an older
  * tunnel, created before the page wrote the option, keeps starting at boot. */
 function autoOn(iface) {
@@ -341,9 +353,15 @@ return view.extend({
 		var fresh = up && age >= 0 && age < staleLimit();
 		var dead = String((this.status && this.status.dead) || '')
 			.split(/\s+/).indexOf(name) >= 0;
+		/* A tunnel this page switched off on purpose is not a broken one; the
+		 * row says which it is, because it comes back at the next restart. */
+		var manual = String((this.status && this.status.manual) || '')
+			.split(/\s+/).indexOf(name) >= 0;
 		if (!up) {
 			dotClass = 'awg-dot-down';
-			state = _('Not connected');
+			state = manual
+				? _('Disconnected, and it starts again when the router restarts.')
+				: _('Not connected');
 		}
 		else if (age < 0) {
 			dotClass = 'awg-dot-wait';
@@ -377,6 +395,16 @@ return view.extend({
 			? peer.endpoint_host + (peer.endpoint_port ? ':' + peer.endpoint_port : '')
 			: '';
 
+		/* The probe already measures this every round; showing it is what lets
+		 * somebody choose between two servers without guessing. Only while the
+		 * tunnel is the one passing traffic, so the number is never stale. */
+		var rtt = (fresh && !dead) ? mapOf(this.status && this.status.rtt)[name] : '';
+		var traffic = [];
+		if (f.rx || f.tx)
+			traffic.push('↓ ' + humanBytes(f.rx) + '  ↑ ' + humanBytes(f.tx));
+		if (rtt)
+			traffic.push(rtt + ' ms');
+
 		var btnConnect = E('button', {
 			'class': 'cbi-button cbi-button-' + (up ? 'reset' : 'apply')
 		}, [ up ? _('Disconnect') : _('Connect') ]);
@@ -404,9 +432,7 @@ return view.extend({
 				E('span', { 'class': 'awg-state' }, [
 					state + (autoOn(s) ? '' : ' · ' + _('not started at boot'))
 				]),
-				E('span', { 'class': 'awg-traffic' }, [
-					f.rx || f.tx ? '↓ ' + humanBytes(f.rx) + '  ↑ ' + humanBytes(f.tx) : ''
-				])
+				E('span', { 'class': 'awg-traffic' }, [ traffic.join(' · ') ])
 			]),
 			E('div', { 'class': 'awg-row-actions' }, [
 				btnConnect, btnDetails, showDiag ? btnDiag : ''
@@ -610,11 +636,33 @@ return view.extend({
 
 		this.destSummary = E('span', { 'class': 'awg-summary-text' });
 		this.destFeedback = E('div', {});
+		/* The list is addresses by design, and "resolve it and paste the
+		 * address" is not something a user can do from a phone. This button
+		 * does that one step through the WAN resolvers. */
+		this.resolveBtn = E('button', { 'class': 'cbi-button cbi-button-neutral' },
+			[ _('Look up names') ]);
+		this.resolveBtn.addEventListener('click', function () { self.resolveNames(); });
+		this.resolveNote = E('span', { 'class': 'awg-route-note' });
+		this.resolveWrap = E('div', { 'class': 'awg-paste-actions', 'style': 'display:none' },
+			[ this.resolveBtn, this.resolveNote ]);
 		this.destSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.setCount = E('div', { 'class': 'awg-setcount' });
 		this.modeNote = E('div', { 'class': 'awg-route-note' }, [
 			_('Every destination goes through the tunnel; the list is kept for split mode.')
 		]);
+
+		/* The device side. pbr matches the source as well, and "only the TV
+		 * goes through the VPN" is the question a household actually asks. An
+		 * empty list is pbr's own meaning for "any device". */
+		this.srcBox = E('textarea', {
+			'class': 'cbi-input-textarea awg-paste',
+			'rows': 2,
+			'spellcheck': 'false',
+			'placeholder': _('192.168.1.50\n192.168.1.0/24\n\nLeave this empty to let every device on the network use this.')
+		});
+		this.srcBox.value = this.srcTextFromUci();
+		this.srcSummary = E('span', { 'class': 'awg-summary-text' });
+		this.srcFeedback = E('div', {});
 
 		this.modeGlobal = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'global' });
 		this.modeSplit = E('input', { 'type': 'radio', 'name': 'awg-split-mode', 'value': 'split' });
@@ -632,6 +680,10 @@ return view.extend({
 			var global = self.modeGlobal.checked;
 			self.destBox.disabled = global;
 			self.modeNote.style.display = global ? '' : 'none';
+			/* A disabled box cannot be rewritten by the lookup button, and a
+			 * button that does nothing is worse than no button. */
+			if (global && self.resolveWrap)
+				self.resolveWrap.style.display = 'none';
 		};
 		/* The list is the one control that waited for a button while the rest
 		 * of the page applies on its own, so a list typed and left behind was
@@ -649,6 +701,10 @@ return view.extend({
 				var parsed = dests.parseList(self.destBox.value);
 				if (parsed.errors.length ||
 				    (parsed.v4.length === 0 && parsed.v6.length === 0))
+					return;
+				/* A half-typed device list is the same rule: nothing is
+				 * written until both boxes parse clean. */
+				if (dests.parseList(self.srcBox.value).errors.length)
 					return;
 				self.applySplit();
 			}, 1200);
@@ -679,7 +735,16 @@ return view.extend({
 		this.destBox.addEventListener('input', onInput);
 		this.destBox.addEventListener('change', onInput);
 
+		var onSrcInput = function () {
+			self.destSaved.textContent = '';
+			self.previewSrc();
+			self.scheduleSplit();
+		};
+		this.srcBox.addEventListener('input', onSrcInput);
+		this.srcBox.addEventListener('change', onSrcInput);
+
 		this.previewDest();
+		this.previewSrc();
 		this.refreshStatus();
 
 		return E('div', { 'class': 'cbi-section awg-card' }, [
@@ -697,6 +762,14 @@ return view.extend({
 			this.destBox,
 			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn, this.destSaved ]),
 			this.destFeedback,
+			this.resolveWrap,
+			E('div', { 'class': 'awg-subhead' }, [ _('Only these devices') ]),
+			E('div', { 'class': 'awg-route-note' }, [
+				_('Leave this empty to let every device on the network use what is above. Addresses or networks of the devices that should.')
+			]),
+			this.srcBox,
+			E('div', { 'class': 'awg-summary' }, [ this.srcSummary ]),
+			this.srcFeedback,
 			this.setCount
 		]);
 	},
@@ -900,6 +973,7 @@ return view.extend({
 		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
 		this.failoverNote = E('div', { 'class': 'awg-route-note awg-note' });
+		this.lastSwitch = E('div', { 'class': 'awg-route-note' });
 		this.failoverSaved = E('span', { 'class': 'awg-ok awg-saved' });
 		this.failOpen.addEventListener('change', function () {
 			self.failoverSaved.textContent = '';
@@ -914,6 +988,7 @@ return view.extend({
 				_('Which connection carries the traffic, and what happens when none of them work.')
 			]),
 			this.failoverNote,
+			this.lastSwitch,
 			E('div', { 'class': 'awg-via-label' }, [ _('Egress order') ]),
 			this.viaBox,
 			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
@@ -981,6 +1056,16 @@ return view.extend({
 		/* The DNS sentence below the switch mirrors fail-open, so it is
 		 * refreshed on the same poll as this note. */
 		this.updateDnsState();
+
+		/* When the policy last moved. Somebody who was not watching the page
+		 * has no other way to know failover did anything at all. */
+		if (this.lastSwitch) {
+			var last = parseInt(this.status && this.status.last_switch, 10) || 0;
+			var age = last > 0 ? Math.floor(Date.now() / 1000) - last : -1;
+			this.lastSwitch.textContent = (age > 0 && age < 604800)
+				? _('Split routing last changed %s.').format(humanAge(age))
+				: '';
+		}
 
 		var active = uci.get('pbr', 'awgsplit_main', 'interface');
 		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
@@ -1154,6 +1239,10 @@ return view.extend({
 		var parsed = dests.parseList(this.destBox.value);
 		this.pending = parsed;
 
+		/* The lookup note belongs to one attempt; the box has changed since. */
+		if (this.resolveNote)
+			this.resolveNote.textContent = '';
+
 		this.destSummary.textContent = dests.summary(parsed) || _('no destinations yet');
 
 		while (this.destFeedback.firstChild)
@@ -1171,6 +1260,112 @@ return view.extend({
 						.format(parsed.warnings.length)
 			]));
 		}
+		/* A name is the one error this page can fix by itself, so the button
+		 * appears next to the message rather than in a help text. */
+		if (this.resolveWrap)
+			this.resolveWrap.style.display =
+				(parsed.domains.length && !this.destBox.disabled) ? '' : 'none';
+	},
+
+	/* The device list: same parser, but a private address is what a LAN device
+	 * normally is, so its warning is not repeated here. */
+	previewSrc: function () {
+		var self = this;
+		var parsed = dests.parseList(this.srcBox.value);
+		this.srcSummary.textContent = dests.summary(parsed) || _('every device');
+
+		while (this.srcFeedback.firstChild)
+			this.srcFeedback.removeChild(this.srcFeedback.firstChild);
+
+		parsed.errors.slice(0, 5).forEach(function (e) {
+			self.srcFeedback.appendChild(E('div', { 'class': 'awg-error' }, [
+				_('Line %d: %s').format(e.line, e.message)
+			]));
+		});
+	},
+
+	srcTextFromUci: function () {
+		var out = [];
+		[ 'src', 'src6' ].forEach(function (opt) {
+			var v = uci.get('awgsplit', 'rules', opt);
+			if (!v)
+				return;
+			if (Array.isArray(v))
+				out = out.concat(v);
+			else
+				out.push(v);
+		});
+		return out.join('\n');
+	},
+
+	/* Ask the WAN what these names are and put the addresses where the names
+	 * were. Nothing is invented: a name that does not resolve stays in the box
+	 * and the note says how many did. */
+	resolveNames: function () {
+		var self = this;
+		var names = (this.pending && this.pending.domains) || [];
+		if (names.length === 0)
+			return Promise.resolve();
+
+		this.resolveBtn.disabled = true;
+		this.resolveNote.textContent = '';
+		return fs.exec('/usr/libexec/awg-split/resolve.sh', names.slice(0, 20))
+			.then(function (res) {
+				var found = {}, missing = 0;
+				(res.stdout || '').split('\n').forEach(function (line) {
+					var p = line.trim().split(/\s+/);
+					if (p[0] === 'ok' && p[1] && p[2])
+						found[p[1]] = p[2];
+					else if (p[0] === 'fail')
+						missing++;
+				});
+				var keys = Object.keys(found);
+				if (keys.length === 0) {
+					self.resolveNote.textContent =
+						_('None of these names could be looked up.');
+					return;
+				}
+				self.destBox.value = self.rewriteDomains(self.destBox.value, found);
+				self.destSaved.textContent = '';
+				self.previewDest();
+				/* The rewrite is an edit like any other; it is written once
+				 * the box parses clean, which it now does. */
+				self.scheduleSplit();
+				self.resolveNote.textContent = missing
+					? _('Looked up %d names; %d did not resolve and are left in the list.')
+						.format(keys.length, missing)
+					: _('Looked up %d names.').format(keys.length);
+			})
+			.catch(function (err) {
+				ui.addNotification(null, E('p', {}, [
+					_('Could not look the names up: %s').format(err && err.message || err)
+				]), 'danger');
+			})
+			.then(function () {
+				self.resolveBtn.disabled = false;
+			});
+	},
+
+	/* Replace each resolved name with its address, one per line, and leave
+	 * every other token (addresses, comments) exactly where it was. */
+	rewriteDomains: function (text, map) {
+		var out = [];
+		String(text).split(/\r?\n/).forEach(function (line) {
+			var hash = line.indexOf('#');
+			var body = hash >= 0 ? line.slice(0, hash) : line;
+			var comment = hash >= 0 ? line.slice(hash).trim() : '';
+			var kept = [];
+			body.split(/[,\s]+/).forEach(function (tok) {
+				if (tok.length === 0)
+					return;
+				kept.push(map[tok] !== undefined ? map[tok] : tok);
+			});
+			if (kept.length)
+				out.push(kept.join('\n'));
+			if (comment.length)
+				out.push(comment);
+		});
+		return out.join('\n');
 	},
 
 	/* Which connection the policy should name. It used to be the first
@@ -1221,6 +1416,7 @@ return view.extend({
 		}
 
 		var parsed = this.pending || dests.parseList(this.destBox.value);
+		var srcs = dests.parseList(this.srcBox.value);
 		var mode = this.modeGlobal.checked ? 'global' : 'split';
 
 		/* An empty policy is rejected by pbr (errorPolicyNoSrcDest) and used to
@@ -1231,6 +1427,14 @@ return view.extend({
 			]), 'warning');
 			return Promise.resolve(false);
 		}
+		/* The device list has no "leave it out" reading: a typo there would
+		 * silently apply the policy to nobody, so it holds the apply back. */
+		if (srcs.errors.length) {
+			ui.addNotification(null, E('p', {}, [
+				_('Fix the device list first: it has an entry that is not an address.')
+			]), 'warning');
+			return Promise.resolve(false);
+		}
 
 		/* Unreadable lines are shown next to the box and left out; the rest is
 		 * still applied. That is the point of "a paste never fails as a whole". */
@@ -1238,7 +1442,9 @@ return view.extend({
 			'--iface', this.applyIface(),
 			'--mode', mode,
 			'--v4', parsed.v4.join('\n'),
-			'--v6', parsed.v6.join('\n')
+			'--v6', parsed.v6.join('\n'),
+			'--src', srcs.v4.join('\n'),
+			'--src6', srcs.v6.join('\n')
 		];
 
 		this.applyBtn.disabled = true;
@@ -1533,6 +1739,12 @@ return view.extend({
 				iface.awg_disable_cookies === '1' ? _('cookies off') : ''
 			].filter(function (x) { return x; }).join(' · ') || '—' ]
 		];
+		/* How often the watchdog has had to bring this tunnel back. A server
+		 * that needs a restart every few minutes is a different problem from
+		 * one that dropped once, and the row cannot say that. */
+		var restarted = mapOf(this.status && this.status.restarts)[name];
+		if (restarted)
+			rows.push([ _('Restarts'), restarted ]);
 
 		while (box.firstChild)
 			box.removeChild(box.firstChild);

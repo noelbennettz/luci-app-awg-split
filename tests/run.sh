@@ -18,6 +18,8 @@
 #   - link.sh: the manual-disconnect marker
 #   - add.sh: nothing a caller did not produce reaches uci, and the client's
 #     name for the server becomes a display name
+#   - apply.sh: the device side of the policy, and what it refuses
+#   - resolve.sh: names become addresses through the WAN, one line per name
 #
 # Usage: ./tests/run.sh
 # shellcheck disable=SC1091  # common.sh is sourced from a temp dir at runtime
@@ -129,6 +131,8 @@ reset_all
 uci_set awgsplit.dns_awg0.server 10.99.0.1
 echo 1 > "$STATE/ping.awg0"
 probe_rc awg0; check 'probe passes on ICMP' "$?" 0
+check 'the probe keeps the round-trip time for the page' \
+	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4
 
 rm -f "$STATE/ping.awg0"
 {
@@ -225,6 +229,48 @@ out=$(sh "$PKG/status.sh")
 case "$out" in
 	*'"dead":"awg0"'*) ok 'status names the demoted interface' ;;
 	*) not_ok "status did not report it: $out" ;;
+esac
+
+# ---------------------------------------------------------------------------
+printf '# status: the numbers the page shows for each tunnel\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+uci_set awgsplit.dns_awg0.server 10.99.0.1
+echo 1 > "$STATE/ping.awg0"
+run_round
+check 'a round that moves the policy stamps the time' \
+	"$(cat "$STATE/last_switch" 2>/dev/null)" 1000
+check 'the round keeps the round-trip time' \
+	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4
+echo 3 > "$STATE/restarts.awg0"
+: > "$STATE/manual.awg1"
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"last_switch":1000'*) ok 'status reports when the policy last moved' ;;
+	*) not_ok "status did not report the time: $out" ;;
+esac
+case "$out" in
+	*'"rtt":"awg0=4"'*) ok 'status reports the round-trip time' ;;
+	*) not_ok "status did not report the rtt: $out" ;;
+esac
+case "$out" in
+	*'"restarts":"awg0=3"'*) ok 'status reports the restarts' ;;
+	*) not_ok "status did not report the restarts: $out" ;;
+esac
+case "$out" in
+	*'"manual":"awg1"'*) ok 'status names the tunnel the user switched off' ;;
+	*) not_ok "status did not name it: $out" ;;
+esac
+# A failed probe clears the number: an old value under a dead row would be a
+# lie the page cannot tell apart from a current one.
+rm -f "$STATE/ping.awg0"
+run_round
+check 'a failed probe clears the round-trip time' \
+	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 0
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"rtt":""'*) ok 'and status stops reporting it' ;;
+	*) not_ok "status still reports it: $out" ;;
 esac
 
 # ---------------------------------------------------------------------------
@@ -583,6 +629,45 @@ check 'the pasted list becomes the policy' \
 	"$(uci_get pbr.awgsplit_main.dest_addr)" '1.2.3.0/24 2001:db8::/32'
 check 'and is kept in awgsplit' "$(uci_get awgsplit.rules.dest)" 1.2.3.0/24
 check 'and the policy names the connection' "$(uci_get pbr.awgsplit_main.interface)" awg0
+
+# The device side. An empty list is pbr's "any source", which is what the page
+# shows as the default; a non-empty one is the household's "only the TV".
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' \
+	--src "$(printf '192.168.1.50\n192.168.1.0/24')" --src6 '2001:db8:1::/64' \
+	>/dev/null
+check 'the device list becomes the source side of the policy' \
+	"$(uci_get pbr.awgsplit_main.src_addr)" \
+	'192.168.1.50 192.168.1.0/24 2001:db8:1::/64'
+check 'and is kept in awgsplit' "$(uci_get awgsplit.rules.src)" \
+	'192.168.1.50 192.168.1.0/24'
+check 'and its IPv6 half too' "$(uci_get awgsplit.rules.src6)" '2001:db8:1::/64'
+check 'a source list turns IPv6 on in pbr' \
+	"$(uci_get pbr.config.ipv6_enabled)" 1
+out=$(sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' \
+	--src 'not-a-device' 2>&1)
+check 'a device list entry that is not an address is refused' "$?" 2
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' >/dev/null
+check 'an apply without a device list covers every device again' \
+	"$(uci_get pbr.awgsplit_main.src_addr)" ''
+check 'and the kept list is cleared with it' \
+	"$(uci_get awgsplit.rules.src)" ''
+
+# Names for the split list. The page offers this so "resolve it and paste the
+# address" is one click, through the WAN resolvers the watchdog also uses.
+printf '# resolve.sh: names in the list become addresses\n'
+reset_all
+printf 'Server:\t\t1.1.1.1\nAddress:\t1.1.1.1:53\n\nName:\texample.test\nAddress:\t93.184.216.34\n' \
+	> "$STATE/resolve.example.test@1.1.1.1"
+check 'a name is looked up through the WAN' \
+	"$(sh "$PKG/resolve.sh" example.test)" 'ok example.test 93.184.216.34'
+check 'a name the WAN cannot answer says so' \
+	"$(sh "$PKG/resolve.sh" nowhere.test)" 'fail nowhere.test no-answer'
+check 'a token that is not a name is refused, not passed on' \
+	"$(sh "$PKG/resolve.sh" '-x')" 'fail -x invalid-name'
+check 'and so is a name with a space in it' \
+	"$(sh "$PKG/resolve.sh" 'a b')" 'fail a b invalid-name'
+out=$(sh "$PKG/resolve.sh" example.test nowhere.test)
+check 'one line per name, ok and fail together' "$(printf '%s\n' "$out" | wc -l)" 2
 
 printf '\n'
 if [ "$FAILED" = 0 ]; then
