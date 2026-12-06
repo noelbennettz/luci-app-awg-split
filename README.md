@@ -1,13 +1,14 @@
 # luci-app-awg-split
 
 One page for AmneziaWG 3.1 on OpenWrt: paste a `vpn://` link or a `.conf`, press
-Add, and the tunnel is created and brought up. The first connection starts in
-all-traffic mode, so the VPN works without a second step; later connections join
-the egress order. The page is three blocks: **Connections** (paste, state,
-settings), **Split routing** (IPv4/IPv6 by address), and **Failover** (egress
-order, the fallback choice, and whether the router's own name lookups go through
-the tunnel). A row shows a diagnosis button when its tunnel looks wrong, so "it
-does not connect" leads to a sentence rather than a log hunt. The watchdog checks
+Add, and the tunnel is created, brought up and listed under the name the client
+gave the server. The first connection starts in all-traffic mode, so the VPN
+works without a second step; later connections join the egress order. The page
+is three blocks: **Connections** (paste, state, settings), **Split routing**
+(IPv4/IPv6 by address), and **Failover** (egress order, the fallback choice,
+and whether the router's own name lookups go through the tunnel). A row shows a
+diagnosis button when its tunnel looks wrong, so "it does not connect" leads to
+a sentence rather than a log hunt. The watchdog checks
 more than the handshake: it sends a probe into each tunnel (ICMP, then a DNS
 question to the tunnel's own resolver), treats a tunnel that stops passing
 traffic as unusable, and restarts a broken one with exponential backoff after
@@ -64,11 +65,11 @@ build must stay on an older UI.
 | `htdocs/.../view/awg-split/overview.js` | the single page: connections, paste box, split routing, failover with the two DNS switches, diagnosis |
 | `htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from |
 | `htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check used for a pasted `DNS =` line |
-| `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell); every value is checked before the first write |
+| `root/usr/libexec/awg-split/add.sh` | create an interface + peer from argv (never evaluated by a shell); every value is checked before the first write, and the name the client gave the server becomes the display name |
 | `root/usr/libexec/awg-split/boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `root/usr/libexec/awg-split/label.sh` | the display name in *Settings*: writes `network.<name>.description`, never the interface name |
 | `root/usr/libexec/awg-split/remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
-| `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list |
+| `root/usr/libexec/awg-split/apply.sh` | write the pbr policy from the page's list; it names the connection that carries traffic (egress order first, health second), not whichever one UCI happens to list first |
 | `root/usr/libexec/awg-split/set-egress.sh` | the egress order and the traffic fallback choice, without touching the split list |
 | `root/usr/libexec/awg-split/failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff |
 | `root/usr/libexec/awg-split/link.sh` | the row's Connect/Disconnect; a manual disconnect is not undone by the watchdog |
@@ -158,7 +159,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
 - No internal vocabulary on screen: no `proto`, `handshake`, `CIDR`, `nftset`.
 - A paste never fails as a whole: unreadable lines are reported and kept.
 - Every action takes effect immediately; there is no Save/Apply to forget, and
-  that includes the egress order and the fail-open switch.
+  that includes the egress order, the fail-open switch and the split list. The
+  list is written once the typing stops (and only when every line parses), so a
+  list typed and then abandoned is not lost; the button stays for applying on
+  demand.
 - The first pasted connection starts in all-traffic mode. With no policy at all
   the tunnel would be up and unused, which users read as "the VPN is broken".
 - The split list, not the file's `AllowedIPs`, decides what uses the VPN; the

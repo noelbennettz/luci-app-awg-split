@@ -69,6 +69,18 @@ function splitList(value) {
 	return (value || '').split(/[,\s]+/).filter(function (s) { return s.length > 0; });
 }
 
+/* What the AmneziaVPN client calls this connection ("Amsterdam", "Home"). It
+ * becomes the display name, so a first paste reads as a server instead of
+ * awg0. One line, at most 40 characters - what the rename field accepts and
+ * what UCI can hold as a value. */
+function cleanLabel(value) {
+	var s = String(value === undefined || value === null ? '' : value)
+		.replace(/[\r\n\t]+/g, ' ').trim();
+	if (s.length > 40)
+		s = s.slice(0, 40).trim();
+	return s;
+}
+
 /* A DNS line is used by the DNS switch, which hands it to dnsmasq, so what
  * reaches it has to be a bare address. A name or a prefix is dropped with a
  * note rather than passed on, where it would fail silently at query time. */
@@ -87,6 +99,7 @@ function checkDns(result) {
 function parseConf(text) {
 	var result = {
 		source: 'conf',
+		label: '',
 		private_key: '', addresses: [], mtu: '', dns: [],
 		peer: { public_key: '', preshared_key: '', endpoint_host: '',
 			endpoint_port: '', allowed_ips: [], persistent_keepalive: '' },
@@ -328,6 +341,12 @@ function parseVpnLink(text) {
 		if (!result.peer.endpoint_host)
 			errors.push({ message: _('The connection has no server address.') });
 	}
+
+	/* The display name the client shows: "Amsterdam" instead of awg0, without
+	 * renaming anything pbr or the watchdog point at. Absent in plain .conf
+	 * pastes, which is why the field is not required anywhere. */
+	result.label = cleanLabel(json.description ||
+		(containers[0] && containers[0].description) || '');
 
 	// AllowedIPs from the JSON are only used when the conf did not carry any.
 	if (result.peer.allowed_ips.length === 0) {

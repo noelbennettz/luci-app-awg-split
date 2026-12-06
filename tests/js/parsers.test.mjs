@@ -226,3 +226,45 @@ test('import: a vpn:// link with an embedded configuration uses it', () => {
 	assert.equal(r.peer.endpoint_host, 'vpn.example.com');
 	assert.deepEqual(r.errors, []);
 });
+
+/* The client names its servers; that name is the only part of a paste that
+ * tells two of them apart on the page, so it is carried as the display name.
+ * A label that is not one line, or longer than the rename field allows, is
+ * trimmed here rather than rejected - it is decoration, not configuration. */
+test('import: the client\'s name for the server becomes the display name', () => {
+	const json = {
+		description: '  Amsterdam\tNL  ',
+		containers: [ { awg: { last_config: JSON.stringify({ config: CONF }) } } ]
+	};
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	assert.equal(awgimport.parseAny(link).label, 'Amsterdam NL');
+});
+
+test('import: a container name is used when the link has none of its own', () => {
+	const json = { containers: [ {
+		description: 'Home',
+		awg: { last_config: JSON.stringify({ config: CONF }) }
+	} ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	assert.equal(awgimport.parseAny(link).label, 'Home');
+});
+
+test('import: no name in the paste means no display name is set', () => {
+	assert.equal(awgimport.parseConf(CONF).label, '');
+	const json = { containers: [ { awg: { last_config: JSON.stringify({ config: CONF }) } } ] };
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	assert.equal(awgimport.parseAny(link).label, '');
+});
+
+test('import: an over-long name is cut to something the page can hold', () => {
+	const json = {
+		description: 'x'.repeat(80),
+		containers: [ { awg: { last_config: JSON.stringify({ config: CONF }) } } ]
+	};
+	const link = 'vpn://' + Buffer.from(JSON.stringify(json), 'utf8')
+		.toString('base64url');
+	assert.equal(awgimport.parseAny(link).label.length, 40);
+});

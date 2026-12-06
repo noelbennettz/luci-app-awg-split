@@ -505,6 +505,11 @@ return view.extend({
 		// reach /tmp/.uci), and the script is also the only place that knows the
 		// wg-quick -> UCI name mapping.
 		var args = [ '--name', name, '--private-key', parsed.private_key ];
+		/* The name the client gave the server ("Amsterdam") is only a
+		 * display name; the interface stays awg0 because pbr and the
+		 * watchdog point at that. */
+		if (parsed.label)
+			args.push('--label', parsed.label);
 
 		if (parsed.mtu)
 			args.push('--mtu', parsed.mtu);
@@ -628,19 +633,48 @@ return view.extend({
 			self.destBox.disabled = global;
 			self.modeNote.style.display = global ? '' : 'none';
 		};
-		this.modeGlobal.addEventListener('change', function () {
+		/* The list is the one control that waited for a button while the rest
+		 * of the page applies on its own, so a list typed and left behind was
+		 * simply lost. Apply once the typing stops; a half-typed line is an
+		 * error, so nothing is written until the box parses clean. */
+		this.scheduleSplit = function () {
+			if (self.splitTimer)
+				clearTimeout(self.splitTimer);
+			self.splitTimer = setTimeout(function () {
+				self.splitTimer = null;
+				/* Nothing typed is written while there is no tunnel to
+				 * send it to; that case keeps the button and its warning. */
+				if (awgIfaces().length === 0)
+					return;
+				var parsed = dests.parseList(self.destBox.value);
+				if (parsed.errors.length ||
+				    (parsed.v4.length === 0 && parsed.v6.length === 0))
+					return;
+				self.applySplit();
+			}, 1200);
+		};
+
+		/* The mode is a routing decision like any other. All traffic needs no
+		 * list, so it applies at once; "only the destinations below" waits
+		 * until there is something to route, which scheduleSplit checks. */
+		var onMode = function () {
 			self.syncMode();
 			self.destSaved.textContent = '';
-		});
-		this.modeSplit.addEventListener('change', function () {
-			self.syncMode();
-			self.destSaved.textContent = '';
-		});
+			if (awgIfaces().length === 0)
+				return;
+			if (self.modeGlobal.checked)
+				self.applySplit();
+			else
+				self.scheduleSplit();
+		};
+		this.modeGlobal.addEventListener('change', onMode);
+		this.modeSplit.addEventListener('change', onMode);
 		this.syncMode();
 
 		var onInput = function () {
 			self.destSaved.textContent = '';
 			self.previewDest();
+			self.scheduleSplit();
 		};
 		this.destBox.addEventListener('input', onInput);
 		this.destBox.addEventListener('change', onInput);
@@ -1139,7 +1173,43 @@ return view.extend({
 		}
 	},
 
+	/* Which connection the policy should name. It used to be the first
+	 * interface in UCI order, which is not the same thing as the one carrying
+	 * traffic: with two connections and the first of them disconnected,
+	 * pressing Apply pointed the list - and the resolver - at a dead tunnel
+	 * until the watchdog's next round, and a flapping pair can hold that off
+	 * for recover_after. Egress order first, health second, UCI order last. */
+	applyIface: function () {
+		var self = this;
+		var names = awgIfaces().map(function (s) { return s['.name']; });
+		var order = (this.viaOrder || []).filter(function (n) {
+			return names.indexOf(n) >= 0;
+		});
+		var now = Math.floor(Date.now() / 1000);
+		var limit = staleLimit();
+		var deadNames = String((this.status && this.status.dead) || '').split(/\s+/);
+		var usable = order.filter(function (n) {
+			var st = dumpOf(self.dump, n);
+			var f = self.facts[n] || {};
+			return !!(st && st.up && f.handshake > 0 &&
+				(now - f.handshake) < limit && deadNames.indexOf(n) < 0);
+		});
+		return usable.length ? usable[0] : (order[0] || names[0] || '');
+	},
+
+	/* One apply at a time. The list now applies by itself, so a debounced run
+	 * can start while the previous one is still writing UCI - two helpers
+	 * deleting and recreating the same sections is how a half-written policy
+	 * appears. */
 	applySplit: function () {
+		var self = this;
+		this.splitChain = (this.splitChain || Promise.resolve()).then(function () {
+			return self.applySplitNow();
+		});
+		return this.splitChain;
+	},
+
+	applySplitNow: function () {
 		var self = this;
 		var ifaces = awgIfaces();
 
@@ -1165,7 +1235,7 @@ return view.extend({
 		/* Unreadable lines are shown next to the box and left out; the rest is
 		 * still applied. That is the point of "a paste never fails as a whole". */
 		var args = [
-			'--iface', ifaces[0]['.name'],
+			'--iface', this.applyIface(),
 			'--mode', mode,
 			'--v4', parsed.v4.join('\n'),
 			'--v6', parsed.v6.join('\n')
@@ -1184,6 +1254,14 @@ return view.extend({
 			.then(function () { return self.refreshStatus(); })
 			.then(function () {
 				self.destSaved.textContent = _('Saved.');
+				/* The list now applies by itself, so the marker has to clear
+				 * on its own too, instead of waiting for the next click. */
+				if (self.splitSavedTimer)
+					clearTimeout(self.splitSavedTimer);
+				self.splitSavedTimer = setTimeout(function () {
+					if (self.destSaved)
+						self.destSaved.textContent = '';
+				}, 3000);
 				return true;
 			})
 			.catch(function (err) {

@@ -8,7 +8,7 @@
 # Usage: add.sh --name awg0 --private-key K [--address A]... [--mtu N]
 #               --peer-key K [--psk K] --endpoint-host H --endpoint-port P
 #               [--allowed-ip A]... [--dns IP]... [--keepalive N]
-#               [--awg option=value]...
+#               [--label NAME] [--awg option=value]...
 set -e
 
 LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
@@ -17,12 +17,13 @@ LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
 
 die() { echo "$*" >&2; exit 2; }
 
-NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=
+NAME=; KEY=; MTU=; PEER=; PSK=; EHOST=; EPORT=; KEEP=; LABEL=
 ADDRS=""; AIPS=""; AWGS=""; DNSS=""
 
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--name)          NAME=$2; shift 2 ;;
+		--label)         LABEL=$2; shift 2 ;;
 		--private-key)   KEY=$2; shift 2 ;;
 		--mtu)           MTU=$2; shift 2 ;;
 		--address)       ADDRS="$ADDRS$2
@@ -107,6 +108,20 @@ if [ -n "$KEEP" ]; then
 	esac
 fi
 
+# The display name: shown on the page, stored as network.<name>.description.
+# Spaces and non-ASCII are fine (server names are often neither English nor one
+# word), but a control character would corrupt /etc/config/network, and the
+# ceiling is the same 40 characters the page's rename field allows - counted in
+# bytes, so a name in a multi-byte script is not cut short.
+if [ -n "$LABEL" ]; then
+	case "$LABEL" in
+		*[[:cntrl:]]*) die "invalid label: control characters" ;;
+	esac
+	if [ ${#LABEL} -gt 160 ]; then
+		die "invalid label: too long"
+	fi
+fi
+
 # Addresses, allowed IPs and resolvers: digits, hex, dots, colons and a prefix
 # length. The UI produces CIDR; anything else here is a caller that is not the
 # UI. Globbing is off for the check, so a pasted "*" cannot turn into file names.
@@ -159,6 +174,13 @@ uci set "network.$NAME.private_key=$KEY"
 # Written out because netifd's default for 'auto' is yes: a tunnel that should
 # survive a reboot says so, and the page's switch has a value to flip.
 uci set "network.$NAME.auto=1"
+# What the client called this server ("Amsterdam"). A description is display
+# only - the interface name stays awg0, because pbr and the watchdog point at
+# that - but it is the difference between a first paste that reads as a server
+# and one that reads as a piece of plumbing.
+if [ -n "$LABEL" ]; then
+	uci set "network.$NAME.description=$LABEL"
+fi
 if [ -n "$MTU" ]; then
 	uci set "network.$NAME.mtu=$MTU"
 fi

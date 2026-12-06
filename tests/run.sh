@@ -16,6 +16,8 @@
 #   - status.sh: what the page shows (demoted tunnels, refused lookups)
 #   - diag.sh: every verdict the diagnosis can reach
 #   - link.sh: the manual-disconnect marker
+#   - add.sh: nothing a caller did not produce reaches uci, and the client's
+#     name for the server becomes a display name
 #
 # Usage: ./tests/run.sh
 # shellcheck disable=SC1091  # common.sh is sourced from a temp dir at runtime
@@ -539,6 +541,28 @@ add_rc --name awg3 --private-key "$K" --peer-key "$K" \
 	--endpoint-host 10.0.0.9 >/dev/null
 check 'an omitted port defaults to 51820' \
 	"$(uci_get network.awg3peer.endpoint_port)" 51820
+
+# The name the client gave the server is a display name; the interface keeps
+# the awgN name pbr and the watchdog point at.
+add_rc --name awg4 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.10 --label 'Amsterdam NL' >/dev/null
+check 'the client name becomes the display name' \
+	"$(uci_get network.awg4.description)" 'Amsterdam NL'
+check 'and the interface is still named by its awgN name' \
+	"$(uci_get network.awg4.proto)" amneziawg
+add_rc --name awg5 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.11 --label '阿姆斯特丹' >/dev/null
+check 'a name in another script is kept as it is' \
+	"$(uci_get network.awg5.description)" '阿姆斯特丹'
+add_rc --name awg6 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.12 >/dev/null
+check 'a paste without a name leaves the display name unset' \
+	"$(uci_get network.awg6.description)" ''
+add_fails 'a display name with a newline is refused' \
+	--name awg7 --private-key "$K" --peer-key "$K" \
+	--endpoint-host 10.0.0.13 --label 'two
+lines'
+check 'and that refused call wrote nothing' "$(uci_get network.awg7)" ''
 
 # ---------------------------------------------------------------------------
 printf '# apply.sh: a policy names a connection that exists\n'
