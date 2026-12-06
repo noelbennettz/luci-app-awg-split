@@ -132,7 +132,7 @@ uci_set awgsplit.dns_awg0.server 10.99.0.1
 echo 1 > "$STATE/ping.awg0"
 probe_rc awg0; check 'probe passes on ICMP' "$?" 0
 check 'the probe keeps the round-trip time for the page' \
-	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4
+	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4.3
 
 rm -f "$STATE/ping.awg0"
 {
@@ -241,7 +241,7 @@ run_round
 check 'a round that moves the policy stamps the time' \
 	"$(cat "$STATE/last_switch" 2>/dev/null)" 1000
 check 'the round keeps the round-trip time' \
-	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4
+	"$(cat "$STATE/rtt.awg0" 2>/dev/null)" 4.3
 echo 3 > "$STATE/restarts.awg0"
 : > "$STATE/manual.awg1"
 out=$(sh "$PKG/status.sh")
@@ -250,7 +250,7 @@ case "$out" in
 	*) not_ok "status did not report the time: $out" ;;
 esac
 case "$out" in
-	*'"rtt":"awg0=4"'*) ok 'status reports the round-trip time' ;;
+	*'"rtt":"awg0=4.3"'*) ok 'status reports the round-trip time' ;;
 	*) not_ok "status did not report the rtt: $out" ;;
 esac
 case "$out" in
@@ -668,6 +668,14 @@ check 'and so is a name with a space in it' \
 	"$(sh "$PKG/resolve.sh" 'a b')" 'fail a b invalid-name'
 out=$(sh "$PKG/resolve.sh" example.test nowhere.test)
 check 'one line per name, ok and fail together' "$(printf '%s\n' "$out" | wc -l)" 2
+
+# A dual-stack name answers with an A and an AAAA record; keeping only one of
+# them routes half of that server's traffic around the tunnel.
+printf 'Name:\tdual.test\nAddress 1: 93.184.216.34\nAddress 2: 2606:2800:220:1::1\n' \
+	> "$STATE/resolve.dual.test@1.1.1.1"
+check 'a dual-stack name yields both addresses' \
+	"$(sh "$PKG/resolve.sh" dual.test | tr '\n' '|')" \
+	'ok dual.test 93.184.216.34|ok dual.test 2606:2800:220:1::1|'
 
 printf '\n'
 if [ "$FAILED" = 0 ]; then

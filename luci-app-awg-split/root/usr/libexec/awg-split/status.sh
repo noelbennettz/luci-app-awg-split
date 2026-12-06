@@ -94,9 +94,10 @@ for f in "$(state_dir)"/manual.*; do
 done
 manual=${manual# }
 
-# The probe's round-trip time per tunnel, in whole milliseconds, and how often
-# the watchdog has restarted it. Both are whatever the last round measured: a
-# number that is not current is worse than none, so a failed probe clears it.
+# The probe's round-trip time per tunnel, in milliseconds with one decimal, and
+# how often the watchdog has restarted it. Both are whatever the last round
+# measured: a number that is not current is worse than none, so a failed probe
+# clears it.
 rtt=''
 restarts=''
 for f in "$(state_dir)"/rtt.* "$(state_dir)"/restarts.*; do
@@ -105,9 +106,11 @@ for f in "$(state_dir)"/rtt.* "$(state_dir)"/restarts.*; do
 	name=${key#*.}
 	value=$(cat "$f" 2>/dev/null || true)
 	case "$value" in
-		''|*[!0-9]*) continue ;;
+		''|*[!0-9.]*) continue ;;
 	esac
-	[ "$value" -gt 0 ] || continue
+	# 0 and 0.0 both mean "not measured"; awk does the comparison because
+	# busybox test has no floating point.
+	awk -v v="$value" 'BEGIN { exit !(v > 0) }' || continue
 	case "$key" in
 		rtt.*) rtt="$rtt $name=$value" ;;
 		restarts.*) restarts="$restarts $name=$value" ;;

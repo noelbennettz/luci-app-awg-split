@@ -242,7 +242,9 @@ test('import: parseAll passes one connection and a .conf straight through', () =
 	assert.equal(awgimport.parseAll(link).length, 1);
 	assert.equal(awgimport.parseAll(CONF).length, 1);
 	assert.equal(awgimport.parseAll(CONF)[0].source, 'conf');
-	assert.deepEqual(awgimport.parseAll(''), [ awgimport.parseAny('') ]);
+	const empty = awgimport.parseAll('');
+	assert.equal(empty.length, 1);
+	assert.match(String(empty[0].errors[0].message), /Nothing was pasted/);
 });
 
 test('import: parseAny still says when it only used the first connection', () => {

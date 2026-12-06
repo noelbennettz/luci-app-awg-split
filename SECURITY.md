@@ -35,6 +35,12 @@ These are design decisions, not vulnerabilities, and are listed so they are not
 reported as such:
 
 - Split routing is by address only. That is deliberate (see README).
+- **A name typed into the split list is sent to the WAN resolver.** The list
+  holds addresses; the page's `Look up names` asks the router's upstream
+  resolvers what a pasted name is, which tells the network operator those names
+  (and when they were looked up) exactly like any other lookup from this router.
+  Nothing is looked up until the button is pressed, and the only thing that
+  comes back into the list is the addresses the resolver answered with.
 - The failover watchdog judges a tunnel by its handshake **and** by a probe into
   it (ICMP, then a DNS question to the tunnel's own resolver). A server that
   answers neither cannot be judged, and a connection whose file carried no

@@ -25,9 +25,14 @@ for name in "$@"; do
 	case "$name" in
 		''|-*|*[!A-Za-z0-9._-]*) echo "fail $name invalid-name"; continue ;;
 	esac
-	addr=$(resolve_host "$name" 2>/dev/null || true)
-	if [ -n "$addr" ]; then
-		echo "ok $name $addr"
+	# One line per address: a dual-stack name yields both, because routing
+	# only the IPv6 half of a server is worse than not routing it at all.
+	addrs=$(resolve_hosts "$name" 2>/dev/null || true)
+	if [ -n "$addrs" ]; then
+		printf '%s\n' "$addrs" | while IFS= read -r a; do
+			[ -n "$a" ] || continue
+			echo "ok $name $a"
+		done
 	else
 		echo "fail $name no-answer"
 	fi

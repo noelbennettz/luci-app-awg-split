@@ -152,6 +152,7 @@ script can drive them too.
 | `awgsplit.rules.via` | — | egress order; the first tunnel that handshakes and answers a probe wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `awgsplit.dns.epserver` | — | the per-domain forwarders that keep endpoint **names** resolvable while lookups are tunnelled — managed by `dns.sh`, not meant to be edited |
+| `awgsplit.dns.iface` / `.server` / `.blocked` / `.prev_noresolv` | — | what `dns.sh` last installed (which connection carries the lookups, through which server, whether refusal is in force, and the previous `noresolv` so a rollback can put it back) — internal state, read by `status.sh` and shown on the page |
 | `pbr.awgsplit_main` | — | the policy the page generates — edit `awgsplit` instead |
 | `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` — removed when the switch is off, when no connection exists, or when the resolver is not pointing into a tunnel |
 
@@ -206,8 +207,10 @@ The interfaces themselves stay in `/etc/config/network` with the protocol's own
   depends on which resolver a client uses.
 - **A name in the list gets one step of help, not a rule that cannot work.**
   The page refuses a domain because an address is what routes, and offers to
-  look the names up on the WAN and put the addresses in their place. What is
-  left in the box after that is exactly what will be routed.
+  look the names up on the WAN and put the addresses in their place — every
+  address the resolver answered with, so a dual-stack name does not lose half
+  its traffic. What is left in the box after that is exactly what will be
+  routed.
 - **The devices can be narrowed without leaving the page.** pbr matches the
   source as well as the destination, so the same list can mean "these
   destinations, for these devices", and all-traffic mode can mean "everything
@@ -291,9 +294,10 @@ Resolve the name and paste the address instead.
   others wait in the egress order.
 - **Address-only split routing.** Domain lists and the DNS hijacking they need
   were dropped on purpose (the firmware repository's design notes explain why).
-  The page can look a pasted name up and put the address in its place, but that
-  is one address out of however many the name has, taken at that moment - a
-  company with a CDN and rotating addresses will move out from under it.
+  The page can look a pasted name up and put every address it currently has in
+  the list - a dual-stack name yields both - but that is what the resolver
+  answered at that moment, and a company with a CDN and rotating addresses will
+  move out from under it.
 - **DNS follows the tunnel, not the split list.** Lookups are all-or-nothing:
   there is no resolver per destination. A connection whose file had no `DNS =`
   line cannot carry them; with the DNS fallback off that means the refusal

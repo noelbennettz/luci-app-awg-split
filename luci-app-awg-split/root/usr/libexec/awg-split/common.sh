@@ -172,13 +172,15 @@ probe_ok() {
 
 	if out=$(ping -I "$iface" -c 1 -W "$timeout" "$target" 2>/dev/null); then
 		# Round-trip time, kept for the page: it is the only number that says
-		# one server is closer than the other. Whole milliseconds, 0 when the
-		# output does not carry a time (a non-GNU ping).
+		# one server is closer than the other. One decimal, because a tunnel
+		# that is a few hundred microseconds away is a real measurement and
+		# rounding it to 0 ms would make it disappear. 0 when the output does
+		# not carry a time (a non-GNU ping).
 		rtt=$(printf '%s\n' "$out" | sed -n 's/.*time=\([0-9][0-9.]*\).*/\1/p' | head -n 1)
 		ms=0
 		case "$rtt" in
 			''|*[!0-9.]*) : ;;
-			*) ms=$(printf '%.0f' "$rtt" 2>/dev/null || echo 0) ;;
+			*) ms=$(printf '%.1f' "$rtt" 2>/dev/null || echo 0) ;;
 		esac
 		state_set_num "rtt.$iface" "$ms"
 		return 0
@@ -287,6 +289,15 @@ nslookup_answer() {
 	     END {if (found) print a}' "$1"
 }
 
+# Every address the answer carries, not just the last one. A dual-stack name
+# answers with an A and an AAAA record, and keeping only one of them routes
+# half of that server's traffic around the tunnel. busybox prints the multi-
+# answer form as "Address 1: <addr>", which is why this takes the last field.
+nslookup_answers() {
+	awk '/^Name:/ { seen = 1; next }
+	     seen && /^Address/ { print $NF }' "$1" | awk '!seen[$0]++'
+}
+
 # The address an endpoint name currently has, asked of the WAN. Returns 1 when
 # no upstream is known or none of them answers - the caller then leaves the
 # tunnel alone, because "cannot resolve right now" is not "the address moved".
@@ -316,4 +327,32 @@ resolve_host() {
 	rm -f "$out"
 	[ -n "$answer" ] || return 1
 	echo "$answer"
+}
+
+# Every address a name has, asked the same way. The split list needs all of
+# them: a name with an A and an AAAA record whose IPv4 address was dropped
+# would send that half of its traffic around the tunnel.
+resolve_hosts() {
+	local host="$1" out resolvers server answers
+	resolvers=$(upstream_resolvers)
+	out=$(state_file "resolve.$$")
+	for server in $resolvers; do
+		if nslookup_bounded "$out" "$host" "$server"; then
+			answers=$(nslookup_answers "$out")
+			if [ -n "$answers" ]; then
+				rm -f "$out"
+				printf '%s\n' "$answers"
+				return 0
+			fi
+		fi
+	done
+	rm -f "$out"
+	if [ -n "$resolvers" ]; then
+		return 1
+	fi
+	nslookup_bounded "$out" "$host" || { rm -f "$out"; return 1; }
+	answers=$(nslookup_answers "$out")
+	rm -f "$out"
+	[ -n "$answers" ] || return 1
+	printf '%s\n' "$answers"
 }

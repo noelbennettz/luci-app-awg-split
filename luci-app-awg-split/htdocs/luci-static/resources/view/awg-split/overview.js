@@ -537,6 +537,9 @@ return view.extend({
 		var self = this;
 		while (this.feedback.firstChild)
 			this.feedback.removeChild(this.feedback.firstChild);
+		/* New feedback means the picker is gone; its own Add is the only one
+		 * that should ever be disabled. */
+		this.addButton.disabled = false;
 
 		(parsed.errors || []).forEach(function (e) {
 			var where = e.line ? _('Line %d: ').format(e.line) : '';
@@ -611,6 +614,9 @@ return view.extend({
 		var self = this;
 		while (this.feedback.firstChild)
 			this.feedback.removeChild(this.feedback.firstChild);
+		/* One "Add" at a time: the paste box's own button can only re-run the
+		 * same parse while the list is up. */
+		this.addButton.disabled = true;
 
 		this.feedback.appendChild(E('div', { 'class': 'awg-route-note' }, [
 			_('This link contains %d connections. Tick the ones to add.')
@@ -637,7 +643,7 @@ return view.extend({
 
 		var btn = E('button', { 'class': 'cbi-button cbi-button-apply' }, [ _('Add') ]);
 		btn.addEventListener('click', function () { self.addChosen(picks, btn); });
-		this.feedback.appendChild(E('div', { 'class': 'awg-paste-actions' }, [ btn ]));
+		this.feedback.appendChild(E('div', { 'class': 'awg-paste-actions awg-pick-actions' }, [ btn ]));
 	},
 
 	/* Added one after another: each one needs its own name, and the name for
@@ -1485,7 +1491,7 @@ return view.extend({
 				(res.stdout || '').split('\n').forEach(function (line) {
 					var p = line.trim().split(/\s+/);
 					if (p[0] === 'ok' && p[1] && p[2])
-						found[p[1]] = p[2];
+						(found[p[1]] = found[p[1]] || []).push(p[2]);
 					else if (p[0] === 'fail')
 						missing++;
 				});
@@ -1516,8 +1522,10 @@ return view.extend({
 			});
 	},
 
-	/* Replace each resolved name with its address, one per line, and leave
-	 * every other token (addresses, comments) exactly where it was. */
+	/* Replace each resolved name with its address(es), one per line, and leave
+	 * every other token (addresses, comments) exactly where it was. A
+	 * dual-stack name becomes two lines, because one of the two would send
+	 * half of that server's traffic around the tunnel. */
 	rewriteDomains: function (text, map) {
 		var out = [];
 		String(text).split(/\r?\n/).forEach(function (line) {
@@ -1528,7 +1536,11 @@ return view.extend({
 			body.split(/[,\s]+/).forEach(function (tok) {
 				if (tok.length === 0)
 					return;
-				kept.push(map[tok] !== undefined ? map[tok] : tok);
+				var hit = map[tok];
+				if (hit && hit.length)
+					hit.forEach(function (a) { kept.push(a); });
+				else
+					kept.push(tok);
 			});
 			if (kept.length)
 				out.push(kept.join('\n'));
