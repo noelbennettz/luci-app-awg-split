@@ -21,9 +21,8 @@ stale_limit() {
 
 # Health is the handshake age alone. That is the one signal a peer cannot fake
 # by filtering ICMP, and a tunnel with a fresh handshake is alive by definition.
-# A stronger end-to-end probe (HTTP through the tunnel) is deliberately not part
-# of this version, so a tunnel that handshakes but forwards nothing is not
-# detected yet.
+# It says nothing about whether packets get through: that is what probe_ok()
+# below answers, and a tunnel counts as usable only when both agree.
 healthy() {
 	local iface="$1" hs age
 	[ "$(ubus call "network.interface.$iface" status 2>/dev/null \
@@ -37,7 +36,7 @@ healthy() {
 	[ "$age" -lt "$(stale_limit)" ]
 }
 
-# pbr 1.2.2 decides "is this a tunnel?" with is_wg(), which only accepts a
+# pbr decides "is this a tunnel?" with is_wg(), which only accepts a
 # protocol whose name starts with "wireguard". An amneziawg interface is
 # therefore unknown, and a policy that names one is rejected. Every awg
 # interface is added to the supported_interface whitelist, rebuilt from scratch

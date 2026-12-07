@@ -13,7 +13,7 @@ PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=actions-openwrt-x86
 
-LUCI_TITLE:=AmneziaWG 3.1 - connect and split routing on one page
+LUCI_TITLE:=AmneziaWG - connect and split routing on one page
 LUCI_DESCRIPTION:=Paste a vpn:// link or an AmneziaWG .conf, press Add, and the \
 tunnel is created and brought up. Split routing and failover are configured on \
 the same page, with pbr underneath and no second settings surface.
