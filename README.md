@@ -34,6 +34,11 @@ active theme, so it looks native in all of them. The same page in three:
 | --- | --- | --- |
 | ![bootstrap dark](screenshots/theme-dark.png) | ![material](screenshots/theme-material.png) | ![openwrt-2020](screenshots/theme-openwrt2020.png) |
 
+The first is bootstrap's own dark mode; the other two need `luci-theme-material`
+and `luci-theme-openwrt-2020` installed. Without them LuCI falls back to
+bootstrap and marks the page `Theme fallback`, which is what an earlier version
+of these two images showed.
+
 ## Using it in a build
 
 ```
