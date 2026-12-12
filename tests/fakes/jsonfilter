@@ -7,6 +7,9 @@ case "$expr" in
 	'@.up')
 		printf '%s\n' "$input" | sed -n 's/.*"up":\([a-z]*\).*/\1/p'
 		;;
+	'@.l3_device')
+		printf '%s\n' "$input" | sed -n 's/.*"l3_device":"\([^"]*\)".*/\1/p'
+		;;
 	*)
 		exit 1
 		;;

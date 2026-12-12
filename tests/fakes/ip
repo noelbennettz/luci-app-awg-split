@@ -1,13 +1,10 @@
 #!/bin/sh
-# ip [-4|-6] route get <address> | route show default | route show table <name>
-# ip rule show
+# ip [-4|-6] route get <address> | route show default
 #
 # The answers are files the test writes:
 #   $STATE/route.<address>   what "route get" prints
 #   $STATE/default.route     an IPv4 default route
 #   $STATE/default.route6    an IPv6 default route
-#   $STATE/table.<name>      what "route show table" prints
-#   $STATE/ip.rules          what "rule show" prints
 fam=4
 case "${1:-}" in
 	-4) fam=4; shift ;;
@@ -34,11 +31,6 @@ case "$what" in
 						[ -f "$f" ] || exit 1
 						cat "$f"
 						;;
-					table)
-						f="$STATE/table.${2:-}"
-						[ -f "$f" ] || exit 1
-						cat "$f"
-						;;
 					*)
 						exit 1
 						;;
@@ -48,12 +40,6 @@ case "$what" in
 				exit 1
 				;;
 		esac
-		;;
-	rule)
-		[ "${1:-}" = show ] || exit 1
-		f="$STATE/ip.rules"
-		[ -f "$f" ] || exit 1
-		cat "$f"
 		;;
 	*)
 		exit 1

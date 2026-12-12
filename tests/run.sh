@@ -351,6 +351,18 @@ case "$(cat "$TMP/guard.nft")" in
 	*) ok 'the LAN VLAN is not matched' ;;
 esac
 
+# A WAN the configuration does not name is found through its l3_device.
+reset_all
+uci_set pbr.awgsplit_main policy
+uci_set awgsplit.rules.dest '1.2.3.0/24'
+rm -f "$STATE/default.route" "$STATE/default.route6"
+echo pppoe-lte > "$STATE/l3.wan"
+sh "$PKG/guard.sh" --write
+case "$(cat "$TMP/guard.nft")" in
+	*'oifname { "pppoe-lte" }'*) ok 'the WAN l3_device from ubus is used' ;;
+	*) not_ok "the l3_device was missed: $(cat "$TMP/guard.nft")" ;;
+esac
+
 # All traffic has no destination list to copy; both families are the policy.
 reset_all
 uci_set pbr.awgsplit_main policy

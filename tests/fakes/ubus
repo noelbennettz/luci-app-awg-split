@@ -2,4 +2,11 @@
 # ubus is only asked for "call network.interface.<if> status".
 iface=${2##*.}
 up=$(cat "${STATE:?}/up.$iface" 2>/dev/null || echo false)
-printf '{"up":%s,"uptime":%s}\n' "$up" "$(cat "$STATE/uptime.$iface" 2>/dev/null || echo 0)"
+l3=$(cat "$STATE/l3.$iface" 2>/dev/null || true)
+if [ -n "$l3" ]; then
+	printf '{"up":%s,"uptime":%s,"l3_device":"%s"}\n' \
+		"$up" "$(cat "$STATE/uptime.$iface" 2>/dev/null || echo 0)" "$l3"
+else
+	printf '{"up":%s,"uptime":%s}\n' \
+		"$up" "$(cat "$STATE/uptime.$iface" 2>/dev/null || echo 0)"
+fi
