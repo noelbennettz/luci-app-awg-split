@@ -146,7 +146,7 @@ build_file() {
 	done
 
 	mode=$(uci -q get awgsplit.main.mode 2>/dev/null || true)
-	[ -n "$mode" ] || mode=split
+	[ -n "$mode" ] || mode='split'
 	if [ "$mode" = 'global' ]; then
 		v4=0.0.0.0/0
 		v6=::/0

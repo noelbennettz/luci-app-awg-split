@@ -235,7 +235,7 @@ sync_supported_ifaces
 # with native IPv6 may want that traffic outside the tunnel - and is managed as
 # one fw4 rule so it survives a firewall reload and is easy to remove.
 sync_v6_guard() {
-	local want=$1 changed=0
+	local want="$1" changed=0
 	if [ "$want" != 1 ]; then
 		if uci -q get firewall.awgsplit_v6 >/dev/null 2>&1; then
 			uci -q delete firewall.awgsplit_v6
