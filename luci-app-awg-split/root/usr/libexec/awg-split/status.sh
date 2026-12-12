@@ -8,7 +8,7 @@
 # last run had errors. Both are consulted, so the page can avoid claiming that
 # destinations are routed when they are not.
 #
-# Output: {"running":0|1,"rules":N,"applied":0|1,"dns":0|1,"dead":"..."}
+# Output: {"running":0|1,"rules":N,"applied":0|1,"wan":0|1,"dns":0|1,"dead":"..."}
 set -u
 
 LIB=${AWGSPLIT_DIR:-/usr/libexec/awg-split}
@@ -120,5 +120,12 @@ rtt=${rtt# }
 restarts=${restarts# }
 last_switch=$(state_get_num last_switch)
 
-printf '{"running":%d,"rules":%d,"applied":%d,"dns":%d,"dns_blocked":%d,"dead":"%s","manual":"%s","rtt":"%s","restarts":"%s","last_switch":%d}\n' \
-	"$running" "$rules" "$applied" "$dns" "$dns_blocked" "$dead" "$manual" "$rtt" "$restarts" "$last_switch"
+# Does the router itself have an uplink? The page needs this to tell "the VPN
+# is down" apart from "there is no internet at all": the first is a failover,
+# the second is the WAN's problem, and the same sentence for both is what made
+# the failover options look broken.
+wan=0
+wan_up && wan=1
+
+printf '{"running":%d,"rules":%d,"applied":%d,"wan":%d,"dns":%d,"dns_blocked":%d,"dead":"%s","manual":"%s","rtt":"%s","restarts":"%s","last_switch":%d}\n' \
+	"$running" "$rules" "$applied" "$wan" "$dns" "$dns_blocked" "$dead" "$manual" "$rtt" "$restarts" "$last_switch"

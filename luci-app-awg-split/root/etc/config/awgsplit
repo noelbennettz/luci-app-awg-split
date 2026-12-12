@@ -32,5 +32,10 @@ config global 'main'
 	# the separate dns_fallback choice above: off keeps them inside the tunnel
 	# (and lets them fail rather than leak), on hands them to the WAN resolver.
 	option dns_tunnel '1'
+	# With a list of IPv4 destinations only, the same sites can still be
+	# reached over IPv6 through the WAN. On rejects LAN IPv6 while that is the
+	# case; off leaves IPv6 outside the tunnel. Ignored in all-traffic mode,
+	# where ::/0 is part of the policy.
+	option block_v6 '0'
 
 config rule 'rules'

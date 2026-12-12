@@ -1,0 +1,17 @@
+#!/bin/sh
+# nft: records what the leak guard asks for, and keeps the file it loaded so a
+# test can assert on the rule it contains. The real nft is a kernel interface;
+# what matters here is the generated rule, the persisted file and the order.
+echo "nft $*" >> "${STATE:?}/nft.log"
+case "${1:-}" in
+	-f)
+		[ -n "${2:-}" ] && cat "$2" > "$STATE/nft.loaded" 2>/dev/null
+		: > "$STATE/nft.table"
+		exit 0
+		;;
+	delete)
+		rm -f "$STATE/nft.loaded" "$STATE/nft.table" 2>/dev/null || true
+		exit 0
+		;;
+esac
+exit 0

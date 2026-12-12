@@ -19,6 +19,31 @@ stale_limit() {
 	echo "$limit"
 }
 
+# Is there an uplink to come back to? A default route through the LAN's own
+# bridge does not count: a router behind another router (or a VM that receives
+# router advertisements on its LAN) has one, and waiting on it would keep a
+# tunnel down while the WAN is really gone. Only a default route that comes in
+# through anything other than the LAN bridge is an uplink.
+wan_up() {
+	local lan
+	lan=$(uci -q get network.lan.device 2>/dev/null || true)
+	if [ -z "$lan" ]; then
+		lan=$(uci -q get network.lan.ifname 2>/dev/null | awk '{print $1}')
+	fi
+	[ -n "$lan" ] || lan=br-lan
+	{ ip route show default 2>/dev/null; ip -6 route show default 2>/dev/null; } |
+	awk -v lan="$lan" '
+		{
+			dev = ""; proto = ""
+			for (i = 1; i <= NF; i++) {
+				if ($i == "dev") dev = $(i + 1)
+				if ($i == "proto") proto = $(i + 1)
+			}
+			if (dev != "" && !(dev == lan && proto == "ra")) ok = 1
+		}
+		END { exit !ok }'
+}
+
 # Health is the handshake age alone. That is the one signal a peer cannot fake
 # by filtering ICMP, and a tunnel with a fresh handshake is alive by definition.
 # It says nothing about whether packets get through: that is what probe_ok()

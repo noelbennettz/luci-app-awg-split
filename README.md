@@ -13,21 +13,24 @@ file, press Add, and the tunnel is created, brought up, and listed.
   the VPN. Optionally restrict that list to specific devices.
 - **Fail over between tunnels.** Keep an order of connections; the first one
   that is working carries the traffic.
+- **Stay connected.** A tunnel is brought back as soon as the WAN returns, the
+  watchdog does not stretch its backoff through an outage, and the split list
+  cannot leave by the WAN, including in the first second of a boot.
 - **Diagnose a connection.** When a tunnel looks wrong, its row offers a
   *Diagnose* button that turns the facts into one sentence instead of a log
   hunt.
 
 The page has three sections: **Connections** (paste, state, settings), **Split
-routing** (destinations and the devices they apply to), and **Failover** (egress
-order, the fallback choice, and whether the router's own name lookups use the
-tunnel).
+routing** (destinations, the optional IPv6 guard, and the devices they apply
+to), and **If the VPN drops** (connection order, the fail-closed choice, DNS,
+and what happens when the WAN itself is gone).
 
 The first connection starts in all-traffic mode, so the VPN works without a
-second step. Later connections join the egress order.
+second step. Later connections join the connection order.
 
 ## Screenshots
 
-| Two connected tunnels | Split routing and egress order |
+| Two connected tunnels | Split routing and connection order |
 | --- | --- |
 | ![Two connected tunnels](screenshots/connected.png) | ![Split routing](screenshots/split-routing.png) |
 
@@ -92,7 +95,7 @@ is how all-traffic mode becomes "everything for the TV only". An empty device
 list is every device, which is pbr's own default.
 
 The split list, not the file's `AllowedIPs`, decides what uses the VPN. The
-first working connection in the egress order carries it.
+first working connection in the connection order carries it.
 
 ## How failover works
 
@@ -110,10 +113,20 @@ instead of "Connected". A broken tunnel is restarted with exponential backoff,
 and its endpoint name is resolved again first, so a server whose address moved
 comes back without a new paste.
 
-The first working connection in the egress order carries the policy. Only one
-tunnel carries it at a time; this is failover, not load balancing. When every
-tunnel is down, `fail_open` decides whether the listed destinations are dropped
-(the default) or allowed to use the WAN.
+The first working connection in the connection order carries the policy. Only
+one tunnel carries it at a time; this is failover, not load balancing. When
+every tunnel is down, the switch on the page decides whether the listed
+destinations are dropped (the default, `fail_open=0`) or allowed to use the WAN
+(`fail_open=1`, the switch unticked).
+
+A WAN outage is treated differently from a tunnel outage. `wan_up()` requires a
+default route through something other than the LAN bridge - a router behind
+another router sees a route on its LAN, and that is not its uplink - and the
+watchdog does not count restart attempts while it is false. When an interface
+comes up, `/etc/hotplug.d/iface/90-awgsplit` runs `failover.sh --wan-up`, which
+forgets the outage backoff and runs a round at once. Without that, the backoff
+built up during the outage would delay the reconnect by up to `recover_max`
+seconds after the internet is already back.
 
 A manual **Disconnect** is not undone by the watchdog: `link.sh` takes the
 interface down and leaves a marker in tmpfs, which recovery respects until
@@ -125,12 +138,14 @@ The router's own name lookups can go through the tunnel that carries traffic.
 The `DNS =` line of a pasted file is kept per connection and used while that
 connection carries the policy.
 
-By default (`dns_tunnel` on) lookups are sent into the tunnel, and when no
-connection can answer them they are refused rather than sent over the WAN. A
-second switch (`dns_fallback`, off by default) hands them to the normal resolver
-instead. This is deliberately separate from `fail_open`: traffic may be allowed
-to fall back while lookups are not, because a VPN that quietly answers name
-queries over the WAN is a leak whatever the traffic does.
+The page shows two switches. *Use the VPN's DNS server* (`dns_tunnel`, on by
+default) sends lookups into the tunnel. *Block DNS while the VPN is down*
+(`dns_fallback=0`, on by default) keeps them there when no connection can
+answer, so they fail instead of leaking. Unticking the second switch sets
+`dns_fallback=1` and hands them to the normal resolver instead. This is
+deliberately separate from `fail_open`: traffic may be allowed to fall back
+while lookups are not, because a VPN that quietly answers name queries over the
+WAN is a leak whatever the traffic does.
 
 Two cases are worth knowing:
 
@@ -155,6 +170,20 @@ Two separate things decide what happens at boot:
 | --- | --- | --- |
 | Does a tunnel come up? | yes | `network.<name>.auto`; netifd treats a missing value as yes, and `add.sh` writes `1` |
 | Does the failover watchdog run? | yes | `/etc/init.d/awgsplit`, enabled by the package's postinst |
+| Can listed traffic leave by the WAN? | no | `/usr/share/nftables.d/ruleset-post/40-awgsplit-guard.nft`, loaded by fw4 at START=19 and on every firewall reload |
+
+The guard chain covers the gap between fw4 (START=19), which loads pbr's saved
+marking rules, and pbr itself (START=20), which installs the route table those
+marks are supposed to use. It is one forward-hook chain that drops the listed
+destinations and devices only when the packet would leave through a WAN device
+(the `wan`/`wan6` configuration plus the default route); traffic through a
+tunnel, or on the LAN, is untouched. That makes it independent of pbr: a stopped
+or rejected policy cannot leak the list either. With `fail_open=1` the user
+asked for the WAN, so the chain and the file are removed. Apply, *Connection
+order* and a WAN interface coming up rewrite it, so the next boot and a changed
+PPPoE device both match. The file lives under `/usr/share`, which a sysupgrade
+does not back up; the package's postinst writes it again, and the first Apply
+after an upgrade does too.
 
 *Disconnect* is temporary on purpose: `link.sh` takes the interface down without
 touching `auto`, so the tunnel is back after a reboot. To keep one down, open
@@ -168,7 +197,7 @@ Split routing itself is UCI, so it survives a reboot either way.
 ## After a sysupgrade
 
 Everything the app owns is UCI: `network` (the connections, including their
-`auto`), `awgsplit` (the split list, the egress order, the DNS switches) and the
+`auto`), `awgsplit` (the split list, the connection order, the DNS switches) and the
 `dhcp`/`pbr` entries it drives. OpenWrt's backup list is `/etc/config`, and a
 package's files below it are treated as configuration, so a `sysupgrade` keeps
 them; the helpers under `/usr/libexec` come back with the package, and there is
@@ -191,7 +220,8 @@ script can drive them too.
 | --- | --- | --- |
 | `awgsplit.main.mode` | `split` | `split` routes only the list; `global` routes everything except the LAN. **Add** on an empty page writes `global` for the first connection |
 | `awgsplit.main.iface` | — | the interface the last Apply pointed the policy at; `remove.sh` uses it to know whether a removed connection owned the policy. The live value is `pbr.awgsplit_main.interface`, which the watchdog rewrites on every switch |
-| `awgsplit.main.fail_open` | `0` | when every tunnel is down: `0` drops the listed destinations, `1` lets them use the WAN |
+| `awgsplit.main.fail_open` | `0` | when every tunnel is down: `0` drops the listed destinations (the page's *Block listed traffic while the VPN is down* is ticked), `1` lets them use the WAN |
+| `awgsplit.main.block_v6` | `0` | `1` adds one fw4 rule that rejects LAN IPv6 to the WAN while the split list has no IPv6 destination. Ignored in all-traffic mode and with `fail_open=1` |
 | `awgsplit.main.probe_interval` | `30` | seconds between watchdog rounds |
 | `awgsplit.main.probe_stale` | `180` | a handshake older than this counts as dead; must exceed the tunnel's rekey time |
 | `awgsplit.main.recover_after` | `60` | minimum seconds between two switches, so a flapping server cannot trigger a reload every round |
@@ -200,16 +230,18 @@ script can drive them too.
 | `awgsplit.main.recover_fail` | `2` | unusable rounds before the watchdog restarts a tunnel |
 | `awgsplit.main.recover_first` | `15` | seconds before the first restart; doubles per attempt |
 | `awgsplit.main.recover_max` | `300` | upper bound for that backoff |
-| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic |
-| `awgsplit.main.dns_fallback` | `0` | when no connection can answer lookups, use the normal resolver instead of refusing them. Separate from `fail_open` on purpose |
+| `awgsplit.main.dns_tunnel` | `1` | send the router's own name lookups through the tunnel that carries traffic (*Use the VPN's DNS server*) |
+| `awgsplit.main.dns_fallback` | `0` | when no connection can answer lookups: `0` keeps them inside the tunnel and lets them fail (*Block DNS while the VPN is down* is ticked), `1` hands them to the normal resolver. Separate from `fail_open` on purpose |
 | `awgsplit.rules.dest` / `dest6` | — | the IPv4 / IPv6 prefixes to send through the tunnel |
 | `awgsplit.rules.src` / `src6` | — | the devices the policy applies to, by address or network; empty means every device on the network |
-| `awgsplit.rules.via` | — | egress order; the first tunnel that handshakes and answers a probe wins |
+| `awgsplit.rules.via` | — | connection order; the first tunnel that handshakes and answers a probe wins |
 | `awgsplit.dns_<iface>.server` | — | the `DNS =` line of the pasted file for that connection; used only while it carries traffic |
 | `awgsplit.dns.epserver` | — | the per-domain forwarders that keep endpoint names resolvable while lookups are tunnelled; managed by `dns.sh`, not meant to be edited |
 | `awgsplit.dns.iface` / `.server` / `.blocked` / `.prev_noresolv` | — | what `dns.sh` last installed (which connection carries the lookups, through which server, whether refusal is in force, and the previous `noresolv` so a rollback can put it back); internal state, read by `status.sh` and shown on the page |
 | `pbr.awgsplit_main` | — | the policy the page generates; edit `awgsplit` instead |
 | `network.awgsplit_dns<N>` | — | the host route to the resolver through the tunnel, managed by `dns.sh` |
+| `/usr/share/nftables.d/ruleset-post/40-awgsplit-guard.nft` | — | the leak guard chain, written by `guard.sh --write` and loaded by fw4; not meant to be edited |
+| `firewall.awgsplit_v6` | — | the IPv6 guard rule, present only while `block_v6=1` and a v4-only split list is applied |
 
 The interfaces themselves stay in `/etc/config/network` with the protocol's own
 `awg_*` options; the page does not keep a second copy of them.
@@ -239,9 +271,10 @@ sh tests/run.sh                         # the shell helpers
 loader does (drops the `require` directives, passes the dependencies in), so the
 same code the browser runs is what gets tested.
 
-`tests/run.sh` replaces `uci`, `ubus`, `awg`, `ping`, `nslookup` and the clock
-with fakes, then runs the helpers through probe hysteresis, backoff, DNS states,
-manual disconnects and a moved endpoint. It also holds the two failures that
+`tests/run.sh` replaces `uci`, `ubus`, `awg`, `ping`, `nslookup`, `nft` and the
+clock with fakes, then runs the helpers through probe hysteresis, backoff, DNS
+states, manual disconnects, a moved endpoint, a WAN outage and a returning WAN,
+the leak guard, and the IPv6 firewall rule. It also holds the two failures that
 would be reported as "the UI broke my internet": an argument `add.sh`/`apply.sh`
 must refuse before writing anything, and a resolver change that leaves dnsmasq
 dead and has to be rolled back.
@@ -254,25 +287,27 @@ tries every string through `msgfmt`.
 
 | File | What it is |
 | --- | --- |
-| `luci-app-awg-split/htdocs/.../view/awg-split/overview.js` | the single page: connections, split routing, failover, diagnosis |
+| `luci-app-awg-split/htdocs/.../view/awg-split/overview.js` | the single page: connections, split routing, the VPN-down card, diagnosis |
 | `luci-app-awg-split/htdocs/.../awg-split/import.js` | `vpn://` and `.conf` parser; every error carries the line it came from, and `parseAll()` returns one result per server a link carries |
 | `luci-app-awg-split/htdocs/.../awg-split/dests.js` | split-list parser: IPv4/IPv6 prefixes, rejects names on purpose; also the address check for a pasted `DNS =` line |
 | `luci-app-awg-split/root/usr/libexec/awg-split/add.sh` | create an interface and peer from argv, validated before the first write; the name the client gave the server becomes the display name |
 | `.../boot.sh` | the *Connect when the router boots* switch: writes `network.<name>.auto` |
 | `.../label.sh` | the display name in *Settings*: writes `network.<name>.description`, not the interface name |
 | `.../remove.sh` | remove an interface and its peer, and the policy that named it; the split list is kept |
-| `.../apply.sh` | write the pbr policy from the page's lists. The page chooses which interface to name (egress order first, then health); `apply.sh` uses the one it is given |
-| `.../set-egress.sh` | the egress order and the traffic fallback choice, without touching the split list |
-| `.../failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff |
+| `.../apply.sh` | write the pbr policy from the page's lists, and the IPv6 guard rule when it is on. The page chooses which interface to name (connection order first, then health); `apply.sh` uses the one it is given |
+| `.../set-egress.sh` | the connection order and the fail-closed choice, without touching the split list |
+| `.../failover.sh` | procd watchdog: the first tunnel that handshakes **and** answers a probe wins; restarts broken tunnels with backoff; does not count an outage with no uplink; `--wan-up` clears the outage backoff and runs a round at once |
 | `.../link.sh` | the row's Connect/Disconnect; a manual disconnect is not undone by the watchdog |
-| `.../dns.sh` | send the router's own name lookups through the tunnel, refuse them when nothing can answer, roll back a change that kills dnsmasq |
-| `.../common.sh` | what more than one helper needs: handshake health, the probe, endpoint re-resolution, runtime state, pbr's interface whitelist; sourced, never run |
+| `.../dns.sh` | send the router's own name lookups through the tunnel, block them when nothing can answer, roll back a change that kills dnsmasq |
+| `.../guard.sh` | write the leak guard chain fw4 loads: listed traffic may not leave by the WAN |
+| `.../common.sh` | what more than one helper needs: handshake health, the probe, endpoint re-resolution, runtime state, pbr's interface whitelist, whether an uplink exists; sourced, never run |
 | `.../diag.sh` | facts only; the page turns them into a sentence |
 | `.../resolve.sh` | turn the names a user pasted into the addresses the split list needs, asked of the WAN resolvers; one line per address |
-| `.../status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the resolver is inside the tunnel, which tunnels the probe demoted or the user switched off, and the numbers the rows show |
+| `.../status.sh` | is pbr running, how many destinations the policy has, whether pbr installed it, whether the router has an uplink, whether the resolver is inside the tunnel, which tunnels the probe demoted or the user switched off, and the numbers the rows show |
 | `luci-app-awg-split/root/usr/share/rpcd/acl.d/` | the ACLs the page needs |
 | `luci-app-awg-split/root/usr/share/luci/menu.d/` | the menu entry (*Network → AmneziaWG*) |
-| `luci-app-awg-split/root/etc/init.d/awgsplit` | procd: keeps the watchdog running, enabled by the package's postinst |
+| `luci-app-awg-split/root/etc/init.d/awgsplit` | procd: keeps the watchdog running; enabled by the package's postinst |
+| `luci-app-awg-split/root/etc/hotplug.d/iface/90-awgsplit` | an interface coming up asks the watchdog for a round with the outage backoff cleared, and rewrites the leak guard for the current WAN devices |
 | `luci-app-awg-split/po/` | the translation catalogues and the `.pot` they were made from |
 | `scripts/check-upstream.sh` | contract test: every upstream interface this app relies on, checked weekly |
 | `tests/` | the shell-helper suite and the page-parser suite |
@@ -289,10 +324,33 @@ currently has in the list, but a CDN with rotating addresses will move out from
 under it.
 - **DNS is all-or-nothing.** Lookups follow the tunnel that carries traffic;
 there is no resolver per destination.
-- **Fail-closed DNS stops name resolution.** With the fallback off (the default),
-a router whose tunnels are all down cannot resolve names either. That is the
-leak-free choice. Turn the fallback on if the internet must stay usable through
-an outage.
+- **Fail-closed DNS stops name resolution.** With *Block DNS while the VPN is
+down* ticked (the default), a router whose tunnels are all down cannot resolve
+names either. That is the leak-free choice. Untick it if the internet must stay
+usable through an outage.
+- **The IPv6 guard is all-or-nothing.** *Block IPv6 while only IPv4 is routed*
+rejects every LAN IPv6 connection to the WAN, not just the listed destinations,
+because the list has no IPv6 entry to match. It is off by default because a
+household with native IPv6 may want that traffic outside the tunnel, and it is
+ignored in all-traffic mode, where `::/0` is part of the policy.
+- **The leak guard covers forwarded LAN traffic.** The router's own path is not
+filtered: the endpoint name and the WAN resolver have to be reachable before any
+tunnel can come up, so a rule there would lock the tunnel out of its own
+bootstrap. Router-originated traffic to a listed destination is covered by pbr
+once it is running, not by the guard.
+- **The leak guard is fail-closed by design.** If pbr is stopped, crashes, or
+rejects the policy, the listed traffic keeps being dropped instead of using the
+WAN. That is the promise *Block listed traffic while the VPN is down* makes; to
+get the WAN back, untick it or fix pbr. It matches the WAN devices only, so
+LAN-to-LAN traffic - bridged or VLAN - is never touched. A secondary WAN that is
+neither the default route nor named `wan`/`wan6` is not matched; the guard is a
+safety net, not a full multi-WAN firewall.
+- **The leak guard also matches the tunnel's own server address.** In
+all-traffic mode the list is `0.0.0.0/0`, so a LAN client that connects to the
+VPN server's public address is treated like any other destination; if pbr sends
+it to the WAN (the usual case, because the endpoint is excluded from the
+tunnel), the guard drops it. The router's own connection to the endpoint is not
+affected: the guard only sees forwarded packets.
 - **The refusal is only as strong as dnsmasq's server list.** The app installs no
 default server and no fallback; DNS servers you configured yourself in
 `/etc/config/dhcp` still resolve names. The switch covers the resolver the app

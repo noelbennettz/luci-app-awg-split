@@ -227,12 +227,15 @@ round() {
 	"$DNS_HELPER" --sync-endpoints >/dev/null 2>&1 || true
 
 	# Restart what cannot carry traffic, after the policy has moved away from
-	# it. A tunnel the user disconnected by hand is left alone.
+	# it. A tunnel the user disconnected by hand is left alone, and so is a
+	# tunnel that cannot be reached because the WAN itself is gone: an outage
+	# must not stretch the backoff past the moment the internet returns.
 	for iface in $VIA; do
 		case " $usables " in
 			*" $iface "*) continue ;;
 		esac
 		manual_down "$iface" && continue
+		wan_up || continue
 
 		attempts=$(( $(state_get_num "attempts.$iface") + 1 ))
 		state_set_num "attempts.$iface" "$attempts"
@@ -255,10 +258,31 @@ case "${1:-}" in
 		round
 		exit 0
 		;;
+	--wan-up)
+		# The uplink just came back. Forget the outage: without this, the
+		# backoff that grew while there was nothing to connect to would delay
+		# the reconnect by up to recover_max seconds after the internet is
+		# already there again. `attempts` is set to one short of the restart
+		# threshold so this round restarts a tunnel that is still unusable,
+		# while a healthy one is simply kept.
+		limit=$(recover_fail)
+		case "$limit" in
+			''|*[!0-9]*) limit=2 ;;
+		esac
+		[ "$limit" -gt 0 ] || limit=1
+		for iface in $(uci -q get awgsplit.rules.via 2>/dev/null || true); do
+			state_set_num "attempts.$iface" "$((limit - 1))"
+			state_set_num "next.$iface" 0
+			state_set_num "probe_fail.$iface" 0
+			rm -f "$(state_file "dead.$iface")" 2>/dev/null || true
+		done
+		round
+		exit 0
+		;;
 	'')
 		;;
 	*)
-		echo 'usage: failover.sh [--once]' >&2
+		echo 'usage: failover.sh [--once|--wan-up]' >&2
 		exit 2
 		;;
 esac

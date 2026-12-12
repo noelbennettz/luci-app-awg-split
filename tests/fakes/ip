@@ -1,10 +1,61 @@
 #!/bin/sh
-# ip [-6] route get <address>: the answer is a file the test writes.
-[ "${1:-}" = "-6" ] && shift
-[ "${1:-}" = "-4" ] && shift
-[ "${1:-}" = "route" ] && shift
-[ "${1:-}" = "get" ] && shift
-target=${1:-}
-f="${STATE:?}/route.$target"
-[ -f "$f" ] || exit 1
-cat "$f"
+# ip [-4|-6] route get <address> | route show default | route show table <name>
+# ip rule show
+#
+# The answers are files the test writes:
+#   $STATE/route.<address>   what "route get" prints
+#   $STATE/default.route     an IPv4 default route
+#   $STATE/default.route6    an IPv6 default route
+#   $STATE/table.<name>      what "route show table" prints
+#   $STATE/ip.rules          what "rule show" prints
+fam=4
+case "${1:-}" in
+	-4) fam=4; shift ;;
+	-6) fam=6; shift ;;
+esac
+
+what=${1:-}
+[ "$#" -gt 0 ] && shift
+case "$what" in
+	route)
+		sub=${1:-}
+		[ "$#" -gt 0 ] && shift
+		case "$sub" in
+			get)
+				f="$STATE/route.${1:-}"
+				[ -f "$f" ] || exit 1
+				cat "$f"
+				;;
+			show)
+				case "${1:-}" in
+					default)
+						f="$STATE/default.route"
+						[ "$fam" = 6 ] && f="$STATE/default.route6"
+						[ -f "$f" ] || exit 1
+						cat "$f"
+						;;
+					table)
+						f="$STATE/table.${2:-}"
+						[ -f "$f" ] || exit 1
+						cat "$f"
+						;;
+					*)
+						exit 1
+						;;
+				esac
+				;;
+			*)
+				exit 1
+				;;
+		esac
+		;;
+	rule)
+		[ "${1:-}" = show ] || exit 1
+		f="$STATE/ip.rules"
+		[ -f "$f" ] || exit 1
+		cat "$f"
+		;;
+	*)
+		exit 1
+		;;
+esac

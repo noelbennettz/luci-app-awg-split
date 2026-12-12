@@ -1,0 +1,36 @@
+#!/bin/sh
+# The WAN just came up (or got a new address). A tunnel that was waiting for
+# the internet can come back now, and making it wait for the next watchdog
+# round - or for a backoff built up during the outage - is the difference
+# between "always on" and "on again eventually".
+#
+# The round is started in the background: hotplug scripts must not hold up the
+# interface that just came up. A short debounce folds the burst of ifup and
+# ifupdate events (DHCP, RA, PPP) into one round.
+
+[ "${ACTION:-}" = 'ifup' ] || [ "${ACTION:-}" = 'ifupdate' ] || exit 0
+case "${INTERFACE:-}" in
+	''|awg*) exit 0 ;;
+esac
+FAILOVER=${AWGSPLIT_FAILOVER:-/usr/libexec/awg-split/failover.sh}
+GUARD=${AWGSPLIT_GUARD:-/usr/libexec/awg-split/guard.sh}
+[ -x "$FAILOVER" ] || exit 0
+
+STATE=${AWGSPLIT_STATE:-/var/run/awgsplit}
+mkdir -p "$STATE" 2>/dev/null || true
+now=$(date +%s 2>/dev/null || echo 0)
+last=$(cat "$STATE/hotplug.last" 2>/dev/null || echo 0)
+case "$last" in
+	''|*[!0-9]*) last=0 ;;
+esac
+if [ "$now" -gt 0 ]; then
+	[ $((now - last)) -lt 3 ] && exit 0
+	echo "$now" > "$STATE/hotplug.last" 2>/dev/null || true
+fi
+
+# The WAN device may have changed (PPPoE, a new USB modem); the guard matches
+# the current devices, so it is rewritten alongside the round that may switch
+# the policy.
+[ -x "$GUARD" ] && "$GUARD" --write >/dev/null 2>&1 &
+"$FAILOVER" --wan-up >/dev/null 2>&1 &
+exit 0

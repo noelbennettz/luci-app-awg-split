@@ -66,6 +66,7 @@ var STYLE = [
 	'.awg-via-index{opacity:.55;min-width:1.6em}',
 	'.awg-via-btn{padding:2px 8px;line-height:1}',
 	'.awg-failopen{margin-top:10px}',
+	'.awg-banner{padding:8px 12px;margin:0 0 12px;border-left:3px solid var(--warn-color-high,#ef6c00);font-size:.92em}',
 	'.awg-note{padding:8px 12px;border-left:3px solid var(--border-color-low,rgba(128,128,128,.4));font-size:.92em}',
 	'.awg-error{color:var(--error-color-high,#c62828);margin-top:4px}',
 	'.awg-warning{color:var(--warn-color-high,#ef6c00);margin-top:4px}',
@@ -827,6 +828,19 @@ return view.extend({
 			_('Every destination goes through the tunnel; the list is kept for split mode.')
 		]);
 
+		/* With IPv4 destinations only, the same sites are still reachable over
+		 * IPv6 straight through the WAN. That is the one leak the address list
+		 * cannot see; the switch is off by default and becomes one fw4 rule. */
+		this.blockV6Box = E('input', { 'type': 'checkbox' });
+		this.blockV6Box.checked = uci.get('awgsplit', 'main', 'block_v6') === '1';
+		this.blockV6Box.addEventListener('change', function () {
+			self.destSaved.textContent = '';
+			self.applySplit();
+		});
+		this.blockV6Note = E('div', { 'class': 'awg-route-note' }, [
+			_('Without this, IPv6 traffic for the same sites goes around the VPN. It only applies while no IPv6 destinations are listed.')
+		]);
+
 		/* The device side. pbr matches the source as well, and "only the TV
 		 * goes through the VPN" is the question a household actually asks. An
 		 * empty list is pbr's own meaning for "any device". */
@@ -855,6 +869,7 @@ return view.extend({
 		this.syncMode = function () {
 			var global = self.modeGlobal.checked;
 			self.destBox.disabled = global;
+			self.blockV6Box.disabled = global;
 			self.modeNote.style.display = global ? '' : 'none';
 			/* A disabled box cannot be rewritten by the lookup button, and a
 			 * button that does nothing is worse than no button. */
@@ -926,7 +941,7 @@ return view.extend({
 		return E('div', { 'class': 'cbi-section awg-card' }, [
 			E('h3', {}, [ _('Split routing') ]),
 			E('div', { 'class': 'awg-route-note' }, [
-				_('Only this list decides what uses the VPN. AllowedIPs in the pasted file does not; the first working connection in Egress order carries it.')
+				_('Only this list decides what uses the VPN. AllowedIPs in the pasted file does not; the first working connection in Connection order carries it.')
 			]),
 			E('div', { 'class': 'awg-modes' }, [
 				E('label', { 'class': 'awg-mode' }, [ this.modeGlobal, ' ',
@@ -939,6 +954,9 @@ return view.extend({
 			E('div', { 'class': 'awg-summary' }, [ this.destSummary, this.applyBtn, this.destSaved ]),
 			this.destFeedback,
 			this.resolveWrap,
+			E('label', { 'class': 'awg-mode' }, [ this.blockV6Box, ' ',
+				_('Block IPv6 while only IPv4 is routed') ]),
+			this.blockV6Note,
 			E('div', { 'class': 'awg-subhead' }, [ _('Only these devices') ]),
 			E('div', { 'class': 'awg-route-note' }, [
 				_('Leave this empty to let every device on the network use what is above. Addresses or networks of the devices that should.')
@@ -956,9 +974,11 @@ return view.extend({
 	 * queries on the WAN leaks more than the traffic it was meant to protect.
 	 *
 	 * When no connection works, what happens to lookups is a separate choice
-	 * from what happens to traffic: fallback on sends them to the normal
-	 * resolver, fallback off refuses them instead of leaking. The two switches
-	 * sit together for that reason.
+	 * from what happens to traffic: blocking them keeps them inside the tunnel
+	 * and lets them fail rather than leak, while allowing them hands them to
+	 * the normal resolver. Both switches use the positive form - ticked means
+	 * blocked - so the page never asks the user to reason about a double
+	 * negative while the internet is already down.
 	 *
 	 * What it cannot do is said on screen rather than left to be discovered: a
 	 * file without a DNS line, or no working tunnel, and the note under the box
@@ -978,10 +998,10 @@ return view.extend({
 			self.setDnsTunnel(self.dnsBox.checked);
 		});
 
-		/* Off by default: a resolver that quietly asks the internet because the
+		/* On by default: a resolver that quietly asks the internet because the
 		 * tunnel dropped is exactly the leak this card exists to prevent. */
 		this.dnsFallbackBox = E('input', { 'type': 'checkbox' });
-		this.dnsFallbackBox.checked = uci.get('awgsplit', 'main', 'dns_fallback') === '1';
+		this.dnsFallbackBox.checked = uci.get('awgsplit', 'main', 'dns_fallback') !== '1';
 		this.dnsFallbackBox.disabled = !this.dnsBox.checked;
 		this.dnsFallbackBox.addEventListener('change', function () {
 			self.dnsSaved.textContent = '';
@@ -993,12 +1013,12 @@ return view.extend({
 		return E('div', {}, [
 			E('div', { 'class': 'awg-subhead' }, [ _('DNS') ]),
 			E('label', { 'class': 'awg-mode' }, [ this.dnsBox, ' ',
-				_('Send name lookups through the VPN') ]),
+				_('Use the VPN\'s DNS server') ]),
 			E('div', { 'class': 'awg-route-note' }, [
-				_('Lookups from this router and from the devices that use it go to the DNS server in the pasted file, through the connection that carries traffic. When no connection can answer them they are refused rather than sent to the internet. The server name of a connection is the one exception: it is always looked up on the internet, because otherwise the tunnel could never be reached.')
+				_('Lookups go to the DNS server in the pasted file, through the connection carrying traffic. A server name is always looked up on the normal internet, so the tunnel can start.')
 			]),
 			E('label', { 'class': 'awg-mode' }, [ this.dnsFallbackBox, ' ',
-				_('When no connection can answer them, use the normal resolver') ]),
+				_('Block DNS while the VPN is down') ]),
 			this.dnsState,
 			E('div', { 'class': 'awg-summary' }, [ this.dnsSaved ])
 		]);
@@ -1022,21 +1042,21 @@ return view.extend({
 			this.dnsFallbackBox.disabled = !this.dnsBox.checked;
 
 		if (!this.dnsBox.checked)
-			text = _('Name lookups use the normal connection.');
+			text = _('Name lookups use the normal internet.');
 		else if (active && label)
 			text = _('Name lookups are going through %s.').format(label);
 		else if (active)
 			text = _('Name lookups are going through the VPN.');
 		else if (blocked)
-			text = _('Name lookups are being refused: no connection has a DNS server and the fallback is off.');
+			text = _('VPN is down — name lookups are blocked.');
 		else if (fallback && !this.anyHasDns())
-			text = _('This connection has no DNS server in its file, so lookups use the normal connection.');
+			text = _('This connection has no DNS server in its file, so lookups use the normal internet.');
 		else if (fallback)
-			text = _('No connection is carrying traffic, so lookups use the normal connection.');
+			text = _('VPN is down — name lookups use the normal internet.');
 		else if (!this.carrierHasDns())
-			text = _('This connection has no DNS server in its file; name lookups are not sent over the internet.');
+			text = _('This connection has no DNS server in its file; lookups stay blocked while the VPN is down.');
 		else
-			text = _('No connection is carrying traffic; name lookups are not sent over the internet.');
+			text = _('VPN is down — name lookups are blocked.');
 
 		this.dnsState.textContent = text;
 	},
@@ -1096,7 +1116,7 @@ return view.extend({
 	setDnsFallback: function (on) {
 		var self = this;
 		this.dnsFallbackBox.disabled = true;
-		return fs.exec('/usr/libexec/awg-split/dns.sh', [ '--set-fallback', on ? '1' : '0' ])
+		return fs.exec('/usr/libexec/awg-split/dns.sh', [ '--set-fallback', on ? '0' : '1' ])
 			.then(function (res) {
 				if (res.code !== 0)
 					throw new Error((res.stderr || res.stdout || '').trim() ||
@@ -1116,7 +1136,7 @@ return view.extend({
 				]), 'danger');
 				return self.reloadAll().then(function () {
 					self.dnsFallbackBox.checked =
-						uci.get('awgsplit', 'main', 'dns_fallback') === '1';
+						uci.get('awgsplit', 'main', 'dns_fallback') !== '1';
 					self.updateDnsState();
 				});
 			})
@@ -1145,9 +1165,17 @@ return view.extend({
 		this.viaBox = E('div', { 'class': 'awg-via' });
 		this.renderVia();
 
+		/* The switch is the positive form of fail_open: ticked is the safe
+		 * choice (the listed traffic waits for the VPN), and the helper still
+		 * receives the option it always did. "If every connection fails, let
+		 * traffic use the normal internet" was the sentence users had to read
+		 * twice, so the page asks the question the other way round. */
 		this.failOpen = E('input', { 'type': 'checkbox' });
-		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') === '1';
+		this.failOpen.checked = uci.get('awgsplit', 'main', 'fail_open') !== '1';
 
+		this.wanBanner = E('div', { 'class': 'awg-banner', 'style': 'display:none' }, [
+			_('The router has no internet right now. These options decide what happens to VPN traffic meanwhile.')
+		]);
 		this.failoverNote = E('div', { 'class': 'awg-route-note awg-note' });
 		this.lastSwitch = E('div', { 'class': 'awg-route-note' });
 		this.failoverSaved = E('span', { 'class': 'awg-ok awg-saved' });
@@ -1159,16 +1187,20 @@ return view.extend({
 		this.updateFailoverNote();
 
 		return E('div', { 'class': 'cbi-section awg-card' }, [
-			E('h3', {}, [ _('Failover') ]),
+			E('h3', {}, [ _('If the VPN drops') ]),
 			E('div', { 'class': 'cbi-map-descr' }, [
-				_('Which connection carries the traffic, and what happens when none of them work.')
+				_('Which connection is used first, and what happens when none of them work.')
 			]),
+			this.wanBanner,
 			this.failoverNote,
 			this.lastSwitch,
-			E('div', { 'class': 'awg-via-label' }, [ _('Egress order') ]),
+			E('div', { 'class': 'awg-via-label' }, [ _('Connection order') ]),
 			this.viaBox,
 			E('label', { 'class': 'awg-mode awg-failopen' }, [ this.failOpen, ' ',
-				_('If every connection fails, let traffic use the normal internet connection (not recommended)') ]),
+				_('Block listed traffic while the VPN is down') ]),
+			E('div', { 'class': 'awg-route-note' }, [
+				_('It waits for the VPN instead of going out unprotected.')
+			]),
 			E('div', { 'class': 'awg-summary' }, [ this.failoverSaved ]),
 			dns
 		]);
@@ -1200,7 +1232,7 @@ return view.extend({
 		this.failoverSaved.textContent = '';
 		return fs.exec('/usr/libexec/awg-split/set-egress.sh', [
 			'--via', this.viaOrder.join(' '),
-			'--fail-open', this.failOpen.checked ? '1' : '0'
+			'--fail-open', this.failOpen.checked ? '0' : '1'
 		]).then(function (res) {
 			if (res.code !== 0)
 				throw new Error((res.stderr || res.stdout || '').trim() ||
@@ -1243,6 +1275,13 @@ return view.extend({
 				: '';
 		}
 
+		/* "No internet" and "the VPN is down" are two different failures, and
+		 * the page used to describe both with the same sentence. That is what
+		 * made the options look broken on a router that simply had no WAN. */
+		var noWan = !!(this.status && this.status.wan === 0);
+		if (this.wanBanner)
+			this.wanBanner.style.display = noWan ? '' : 'none';
+
 		var active = uci.get('pbr', 'awgsplit_main', 'interface');
 		var enabled = uci.get('pbr', 'awgsplit_main', 'enabled');
 		/* pbr stores the policy interface as a list; LuCI hands back an array
@@ -1277,6 +1316,11 @@ return view.extend({
 			return;
 		}
 
+		if (noWan) {
+			this.failoverNote.textContent = _('The router has no internet right now; waiting for the network.');
+			return;
+		}
+
 		/* "Currently using" must mean a tunnel with a fresh handshake, not just
 		 * a name written into the policy. The watchdog uses the same signal. */
 		var now = Math.floor(Date.now() / 1000);
@@ -1293,38 +1337,35 @@ return view.extend({
 				(now - f.handshake) < limit && deadNames.indexOf(n) < 0);
 		});
 		var haveFacts = Object.keys(this.facts || {}).length > 0;
+		var open = uci.get('awgsplit', 'main', 'fail_open') === '1';
 
 		if (String(enabled) !== '1') {
 			/* Fail-open stops matching the policy; the row still tells the
 			 * truth about a tunnel that handshakes but passes nothing. */
 			this.failoverNote.textContent = probeDead
-				? _('Split routing points at %s, but traffic is not getting through; it is using the normal internet connection.')
-					.format(labelList(activeList))
-				: (uci.get('awgsplit', 'main', 'fail_open') === '1'
-					? _('No tunnel is up right now; traffic is using the normal internet connection.')
-					: _('No tunnel is up right now; the listed destinations are blocked.'));
+				? (open
+					? _('Traffic is not getting through %s; it is using the normal internet.').format(labelList(activeList))
+					: _('Traffic is not getting through %s; listed traffic is blocked.').format(labelList(activeList)))
+				: (open
+					? _('VPN is down; listed traffic is using the normal internet.')
+					: _('VPN is down; listed traffic is blocked.'));
 		}
 		else if (haveFacts && healthy.length === 0) {
-			var open = uci.get('awgsplit', 'main', 'fail_open') === '1';
 			if (probeDead) {
 				/* The handshake is fresh but the probe is not: saying "has not
 				 * answered recently" would describe the wrong failure. */
 				this.failoverNote.textContent = open
-					? _('Split routing points at %s, but traffic is not getting through; it is using the normal internet connection.')
-						.format(labelList(activeList))
-					: _('Split routing points at %s, but traffic is not getting through; the listed destinations are blocked.')
-						.format(labelList(activeList));
+					? _('%s is not passing traffic; listed traffic is using the normal internet.').format(labelList(activeList))
+					: _('%s is not passing traffic; listed traffic is blocked.').format(labelList(activeList));
 			}
 			else {
 				this.failoverNote.textContent = open
-					? _('Split routing points at %s, but that connection has not answered recently; traffic is using the normal internet connection.')
-						.format(labelList(activeList))
-					: _('Split routing points at %s, but that connection has not answered recently; the listed destinations are blocked.')
-						.format(labelList(activeList));
+					? _('%s has not answered recently; listed traffic is using the normal internet.').format(labelList(activeList))
+					: _('%s has not answered recently; listed traffic is blocked.').format(labelList(activeList));
 			}
 		}
 		else {
-			this.failoverNote.textContent = _('Currently using %s.')
+			this.failoverNote.textContent = _('Using %s.')
 				.format(labelList(healthy.length ? healthy : activeList));
 		}
 	},
@@ -1354,7 +1395,7 @@ return view.extend({
 
 		if (this.viaOrder.length === 0) {
 			this.viaBox.appendChild(E('div', { 'class': 'awg-route-note' }, [
-				_('Add a connection to choose an egress.')
+				_('Add a connection to set the order.')
 			]));
 			return;
 		}
@@ -1420,6 +1461,11 @@ return view.extend({
 			this.resolveNote.textContent = '';
 
 		this.destSummary.textContent = dests.summary(parsed) || _('no destinations yet');
+
+		/* Nothing to guard when the policy already carries IPv6, and the
+		 * switch is meaningless in all-traffic mode, where ::/0 is routed. */
+		if (this.blockV6Box)
+			this.blockV6Box.disabled = this.modeGlobal.checked || parsed.v6.length > 0;
 
 		while (this.destFeedback.firstChild)
 			this.destFeedback.removeChild(this.destFeedback.firstChild);
@@ -1626,7 +1672,8 @@ return view.extend({
 			'--v4', parsed.v4.join('\n'),
 			'--v6', parsed.v6.join('\n'),
 			'--src', srcs.v4.join('\n'),
-			'--src6', srcs.v6.join('\n')
+			'--src6', srcs.v6.join('\n'),
+			'--block-v6', this.blockV6Box.checked ? '1' : '0'
 		];
 
 		this.applyBtn.disabled = true;

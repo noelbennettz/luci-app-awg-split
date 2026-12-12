@@ -50,6 +50,9 @@ if [ "$(uci -q get awgsplit.main.iface)" = "$NAME" ]; then
 fi
 
 ubus call network reload >/dev/null 2>&1 || /etc/init.d/network reload >/dev/null 2>&1 || true
+# The policy may have gone with the interface; the next boot's guard must not
+# keep blocking a list that nothing routes any more.
+/usr/libexec/awg-split/guard.sh --write >/dev/null 2>&1 || true
 # The connection that was carrying the lookups is gone; converge the resolver
 # now instead of waiting for the next watchdog round.
 /usr/libexec/awg-split/dns.sh --apply >/dev/null 2>&1 || true

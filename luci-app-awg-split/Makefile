@@ -8,7 +8,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-awg-split
-PKG_VERSION:=0.2.0
+PKG_VERSION:=0.3.0
 PKG_RELEASE:=1
 PKG_LICENSE:=MIT
 PKG_MAINTAINER:=actions-openwrt-x86
@@ -38,18 +38,26 @@ define Package/luci-app-awg-split/postinst
 	/etc/init.d/rpcd reload 2>/dev/null; \
 	/etc/init.d/awgsplit enable; \
 	/etc/init.d/awgsplit restart >/dev/null 2>&1; \
+	[ -x /usr/libexec/awg-split/guard.sh ] && \
+		/usr/libexec/awg-split/guard.sh --write >/dev/null 2>&1; \
 	exit 0; \
 }
 endef
 
 define Package/luci-app-awg-split/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/awgsplit stop >/dev/null 2>&1
+[ -n "$${IPKG_INSTROOT}" ] || { \
+	/etc/init.d/awgsplit stop >/dev/null 2>&1; \
+	/usr/libexec/awg-split/guard.sh --drop >/dev/null 2>&1 || true; \
+}
 endef
 
 define Package/luci-app-awg-split/postrm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || /etc/init.d/awgsplit disable >/dev/null 2>&1
+[ -n "$${IPKG_INSTROOT}" ] || { \
+	/etc/init.d/awgsplit disable >/dev/null 2>&1; \
+	rm -f /usr/share/nftables.d/ruleset-post/40-awgsplit-guard.nft; \
+}
 endef
 
 # call BuildPackage - OpenWrt buildroot signature

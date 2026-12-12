@@ -32,6 +32,9 @@ for i in $VIA; do
 done
 
 uci commit awgsplit
+# The fail-open choice decides whether the next boot's guard may block; write
+# the file it reads (or remove it) before the daemon is restarted.
+/usr/libexec/awg-split/guard.sh --write >/dev/null 2>&1 || true
 # Fail-open is part of this write and decides what traffic may do; name lookups
 # answer to their own switch (awgsplit.main.dns_fallback). Converge the resolver
 # now instead of waiting for the next watchdog round, which stays quiet while

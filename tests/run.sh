@@ -9,6 +9,8 @@
 #   - failover: a handshaking tunnel that fails the probe is demoted after
 #     probe_fail rounds and the next usable tunnel takes over
 #   - recovery: restart only after recover_fail rounds, with exponential backoff
+#   - a WAN outage does not stretch the backoff, and a returning WAN kicks a round
+#   - the leak guard refuses to let the list leave by the WAN
 #   - a manual disconnect is not undone by recovery
 #   - a moved endpoint restarts the tunnel before the backoff expires
 #   - endpoint names are resolved through the WAN, never through the tunnel
@@ -65,7 +67,8 @@ chmod +x "$TMP/dnsmasq.init"
 export PATH="$TMP/bin:$PATH"
 export STATE UCI_DB="$DB" AWGSPLIT_STATE="$STATE" AWGSPLIT_DIR="$TMP/lib" \
 	PBR_INIT="$TMP/pbr" AWGSPLIT_RESOLV_CONF="$TMP/resolv.auto" \
-	DNSMASQ_INIT="$TMP/dnsmasq.init"
+	DNSMASQ_INIT="$TMP/dnsmasq.init" AWGSPLIT_GUARD_FILE="$TMP/guard.nft" \
+	AWGSPLIT_NFT="$TMP/bin/nft"
 : > "$DB"
 
 FAILED=0
@@ -84,6 +87,9 @@ check_file() {
 check_no_file() {
 	if [ ! -f "$1" ]; then ok "$2"; else not_ok "$2 (found $1)"; fi
 }
+count_lines() {
+	if [ -f "$1" ]; then wc -l < "$1"; else echo 0; fi
+}
 
 uci_set() { "$TMP/bin/uci" set "$1=$2"; }
 uci_get() { "$TMP/bin/uci" -q get "$1" 2>/dev/null || true; }
@@ -96,6 +102,10 @@ reset_all() {
 	echo 1 > "$STATE/dnsmasq.alive"
 	rm -f "$STATE/break-dnsmasq"
 	printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$TMP/resolv.auto"
+	# The router has an uplink unless a test removes this file.
+	printf 'default via 10.0.0.1 dev wan proto static\n' > "$STATE/default.route"
+	uci_set network.lan.device br-lan
+	rm -f "$TMP/guard.nft"
 	uci_set awgsplit.main.probe_fail 2
 	uci_set awgsplit.main.probe_timeout 1
 	uci_set awgsplit.main.probe_interval 5
@@ -219,6 +229,171 @@ echo 1010 > "$STATE/clock"
 run_round
 check 'a moved endpoint restarts before the backoff' "$(grep -c '^ifup awg0$' "$STATE/link.log")" 2
 check 'the move is logged' "$(grep -c 'endpoint of awg0 moved: 1.1.1.1 -> 2.2.2.2' "$STATE/log")" 1
+
+# ---------------------------------------------------------------------------
+printf '# watchdog: no uplink does not stretch the backoff\n'
+reset_all
+uci_set awgsplit.rules.via awg0
+echo 1 > "$STATE/hs.awg0"
+rm -f "$STATE/default.route"
+
+run_round
+run_round
+run_round
+check 'a tunnel is not restarted while the router has no uplink' \
+	"$(grep -c '^ifup awg0$' "$STATE/link.log" 2>/dev/null || echo 0)" 0
+check_no_file "$STATE/next.awg0" 'and no backoff is recorded'
+
+printf 'default via 10.0.0.1 dev wan proto static\n' > "$STATE/default.route"
+sh "$PKG/failover.sh" --wan-up
+check 'a returning uplink restarts the unusable tunnel at once' \
+	"$(grep -c '^ifup awg0$' "$STATE/link.log")" 1
+check 'and the backoff starts from now, not from the outage' \
+	"$(cat "$STATE/next.awg0")" 1015
+
+# A healthy tunnel is not restarted just because the WAN renewed its lease.
+reset_all
+uci_set awgsplit.rules.via awg0
+sh "$PKG/failover.sh" --wan-up
+check 'a healthy tunnel survives a WAN event' \
+	"$(grep -c '^ifup awg0$' "$STATE/link.log" 2>/dev/null || echo 0)" 0
+
+# ---------------------------------------------------------------------------
+printf '# hotplug: an interface coming up asks the watchdog for a round\n'
+reset_all
+cat > "$TMP/failover-fake" <<'EOF'
+#!/bin/sh
+echo "failover $*" >> "${STATE:?}/hotplug.log"
+EOF
+cat > "$TMP/guard-fake" <<'EOF'
+#!/bin/sh
+echo "guard $*" >> "${STATE:?}/hotplug.log"
+EOF
+chmod +x "$TMP/failover-fake" "$TMP/guard-fake"
+hotplug() {
+	ACTION=$1 INTERFACE=$2 AWGSPLIT_FAILOVER="$TMP/failover-fake" \
+		AWGSPLIT_GUARD="$TMP/guard-fake" \
+		sh "$REPO/luci-app-awg-split/root/etc/hotplug.d/iface/90-awgsplit"
+}
+hotplug ifup wan
+i=0
+while [ "$(count_lines "$STATE/hotplug.log")" -lt 2 ] && [ "$i" -lt 20 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+check 'the WAN ifup starts a watchdog round' \
+	"$(grep -c '^failover --wan-up$' "$STATE/hotplug.log")" 1
+check 'and rewrites the leak guard for the current WAN devices' \
+	"$(grep -c '^guard --write$' "$STATE/hotplug.log")" 1
+
+hotplug ifup wan6
+i=0
+while [ "$(count_lines "$STATE/hotplug.log")" -lt 4 ] && [ "$i" -lt 5 ]; do
+	sleep 1
+	i=$((i + 1))
+done
+check 'a second event within the debounce is folded' \
+	"$(count_lines "$STATE/hotplug.log")" 2
+
+hotplug ifdown wan
+hotplug ifup awg0
+sleep 1
+check 'ifdown, and our own tunnels, are ignored' \
+	"$(count_lines "$STATE/hotplug.log")" 2
+
+# ---------------------------------------------------------------------------
+printf '# leak guard: the list cannot leave by the WAN\n'
+reset_all
+uci_set pbr.awgsplit_main policy
+uci_set pbr.awgsplit_main.interface awg0
+uci_set awgsplit.rules.dest '1.2.3.0/24 10.0.0.0/8'
+sh "$PKG/guard.sh" --write
+check_file "$STATE/nft.loaded" 'the guard is loaded into nft'
+case "$(cat "$STATE/nft.loaded")" in
+	*'ip daddr { 1.2.3.0/24,10.0.0.0/8 } oifname { "wan" } counter drop'*)
+		ok 'it drops the list only when it would leave by the WAN' ;;
+	*) not_ok "unexpected guard: $(cat "$STATE/nft.loaded")" ;;
+esac
+check_file "$TMP/guard.nft" 'the same chain is kept for fw4 to load next boot'
+
+# No WAN device means there is nowhere for the list to leak to. A saved list
+# that is not applied must not block anything either.
+rm -f "$STATE/default.route" "$STATE/default.route6"
+sh "$PKG/guard.sh" --write
+check_no_file "$TMP/guard.nft" 'no WAN means no guard file'
+check_no_file "$STATE/nft.table" 'and no chain is left behind'
+
+# The persisted file follows fail-open: with it on, the next boot must not block.
+reset_all
+uci_set pbr.awgsplit_main policy
+uci_set awgsplit.rules.dest '1.2.3.0/24'
+sh "$PKG/guard.sh" --write
+check_file "$TMP/guard.nft" 'an applied list gets a guard file'
+uci_set awgsplit.main.fail_open 1
+sh "$PKG/guard.sh" --write
+check_no_file "$TMP/guard.nft" 'fail-open removes the guard file'
+
+# The LAN device is never in the WAN set, whether it is a bridge or a VLAN, so
+# all-traffic mode cannot drop LAN-to-LAN traffic.
+reset_all
+uci_set pbr.awgsplit_main policy
+uci_set awgsplit.rules.dest '1.2.3.0/24'
+uci_set network.wan.device eth1
+uci_set network.wan.proto pppoe
+uci_set network.lan.device eth0.1
+sh "$PKG/guard.sh" --write
+case "$(cat "$TMP/guard.nft")" in
+	*'oifname { "eth1", "pppoe-wan", "wan" }'*) ok 'the configured, PPPoE and default-route WAN devices are matched' ;;
+	*) not_ok "unexpected WAN set: $(cat "$TMP/guard.nft")" ;;
+esac
+case "$(cat "$TMP/guard.nft")" in
+	*'"eth0.1"'*) not_ok 'the LAN VLAN was treated as a WAN' ;;
+	*) ok 'the LAN VLAN is not matched' ;;
+esac
+
+# All traffic has no destination list to copy; both families are the policy.
+reset_all
+uci_set pbr.awgsplit_main policy
+uci_set awgsplit.main.mode global
+uci_set awgsplit.rules.src '192.168.1.50'
+sh "$PKG/guard.sh" --write
+case "$(cat "$STATE/nft.loaded" 2>/dev/null)" in
+	*'ip saddr { 192.168.1.50 } ip daddr { 0.0.0.0/0 }'*) ok 'a device list narrows the IPv4 guard' ;;
+	*) not_ok "no IPv4 guard: $(cat "$STATE/nft.loaded" 2>/dev/null)" ;;
+esac
+case "$(cat "$STATE/nft.loaded" 2>/dev/null)" in
+	*'ip6 daddr { ::/0 }'*) ok 'and IPv6 is guarded too' ;;
+	*) not_ok "no IPv6 guard: $(cat "$STATE/nft.loaded" 2>/dev/null)" ;;
+esac
+
+# ---------------------------------------------------------------------------
+printf '# status: a WAN outage is not the same as a VPN outage\n'
+reset_all
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"wan":1'*) ok 'status reports the uplink' ;;
+	*) not_ok "status did not report the uplink: $out" ;;
+esac
+rm -f "$STATE/default.route"
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"wan":0'*) ok 'status reports the missing uplink' ;;
+	*) not_ok "status still claimed an uplink: $out" ;;
+esac
+# A router behind another router sees a default route advertised on its LAN;
+# that is not its uplink, and treating it as one would skip recovery forever.
+printf 'default via fe80::2 dev br-lan proto ra\n' > "$STATE/default.route6"
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"wan":0'*) ok 'a default route on the LAN bridge is not an uplink' ;;
+	*) not_ok "the LAN advertisement counted as an uplink: $out" ;;
+esac
+printf 'default via fe80::1 dev eth1 proto ra\n' > "$STATE/default.route6"
+out=$(sh "$PKG/status.sh")
+case "$out" in
+	*'"wan":1'*) ok 'an IPv6-only uplink is one' ;;
+	*) not_ok "an IPv6 uplink was missed: $out" ;;
+esac
 
 # ---------------------------------------------------------------------------
 printf '# status: demoted interface is reported\n'
@@ -651,6 +826,27 @@ check 'an apply without a device list covers every device again' \
 	"$(uci_get pbr.awgsplit_main.src_addr)" ''
 check 'and the kept list is cleared with it' \
 	"$(uci_get awgsplit.rules.src)" ''
+
+# The IPv6 guard: one fw4 rule, only while a v4-only split list is in force and
+# fail-open has not asked for the WAN instead.
+printf '# apply: the IPv6 guard is one firewall rule\n'
+reset_all
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' --block-v6 1 >/dev/null
+check 'the IPv6 guard is a firewall rule' \
+	"$(uci_get firewall.awgsplit_v6.family)" ipv6
+check 'and rejects LAN IPv6 to the WAN' \
+	"$(uci_get firewall.awgsplit_v6.target)" REJECT
+check 'for every protocol, not just TCP and UDP' \
+	"$(uci_get firewall.awgsplit_v6.proto)" all
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' \
+	--v6 '2001:db8::/32' --block-v6 1 >/dev/null
+check 'an IPv6 destination removes the guard' \
+	"$(uci_get firewall.awgsplit_v6)" ''
+reset_all
+uci_set awgsplit.main.fail_open 1
+sh "$PKG/apply.sh" --iface awg0 --mode split --v4 '1.2.3.0/24' --block-v6 1 >/dev/null
+check 'fail-open does not install the guard' \
+	"$(uci_get firewall.awgsplit_v6)" ''
 
 # Names for the split list. The page offers this so "resolve it and paste the
 # address" is one click, through the WAN resolvers the watchdog also uses.

@@ -74,7 +74,8 @@ jobs:
           tests/run.sh \
           tests/fakes/* \
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
-          luci-app-awg-split/root/etc/init.d/awgsplit
+          luci-app-awg-split/root/etc/init.d/awgsplit \
+          luci-app-awg-split/root/etc/hotplug.d/iface/90-awgsplit
         do
           busybox ash -n "$f"
           echo "ok  $f"
@@ -102,7 +103,8 @@ jobs:
           tests/run.sh \
           tests/fakes/* \
           luci-app-awg-split/root/usr/libexec/awg-split/*.sh \
-          luci-app-awg-split/root/etc/init.d/awgsplit
+          luci-app-awg-split/root/etc/init.d/awgsplit \
+          luci-app-awg-split/root/etc/hotplug.d/iface/90-awgsplit
 
     # No shellcheck -s busybox here on purpose: that dialect only exists from
     # ShellCheck 0.10 and the runner ships older. The shell the router has is

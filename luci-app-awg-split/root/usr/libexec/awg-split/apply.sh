@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC3043  # 'local' is part of busybox ash, which is what OpenWrt runs
 # Turn the pasted list into a pbr policy.
 #
 # Addresses only, on purpose: this firmware routes by destination address, so a
@@ -10,7 +11,7 @@
 # evaluates it.
 #
 # Usage: apply.sh --iface awg0 --mode split|global [--v4 LIST] [--v6 LIST]
-#                 [--src LIST] [--src6 LIST]
+#                 [--src LIST] [--src6 LIST] [--block-v6 0|1]
 # The egress order and fail-open have their own helper (set-egress.sh); this
 # one keeps whatever they last wrote.
 set -e
@@ -27,6 +28,7 @@ V4=''
 V6=''
 SRC=''
 SRC6=''
+BLOCK_V6=''
 
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
 		--v6)    V6=$2; shift 2 ;;
 		--src)   SRC=$2; shift 2 ;;
 		--src6)  SRC6=$2; shift 2 ;;
+		--block-v6) BLOCK_V6=$2; shift 2 ;;
 		*) echo "unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -44,6 +47,10 @@ done
 case "$MODE" in
 	split|global) : ;;
 	*) die "invalid mode: $MODE" ;;
+esac
+case "$BLOCK_V6" in
+	''|0|1) : ;;
+	*) die "invalid --block-v6: $BLOCK_V6" ;;
 esac
 # A policy that names a connection which does not exist is rejected by pbr on
 # every start, and the page cannot tell that from an empty split list. Say it
@@ -100,6 +107,10 @@ OLD_DNS_FALLBACK=$(uci -q get awgsplit.main.dns_fallback || true)
 # The DNS switch is global and applied on its own; applying the split list must
 # not reset it to the default.
 OLD_DNS=$(uci -q get awgsplit.main.dns_tunnel || true)
+# An older page does not send the IPv6 guard; keep what the router had.
+OLD_BLOCK_V6=$(uci -q get awgsplit.main.block_v6 || true)
+[ -n "$BLOCK_V6" ] || BLOCK_V6=$OLD_BLOCK_V6
+[ -n "$BLOCK_V6" ] || BLOCK_V6=0
 uci -q delete awgsplit.main 2>/dev/null || true
 uci -q delete awgsplit.rules 2>/dev/null || true
 uci commit awgsplit
@@ -138,6 +149,7 @@ fi
 if [ -n "$OLD_DNS" ]; then
 	uci set awgsplit.main.dns_tunnel="$OLD_DNS"
 fi
+uci set awgsplit.main.block_v6="$BLOCK_V6"
 
 uci set awgsplit.rules=rule
 
@@ -217,6 +229,46 @@ fi
 # common.sh, because the watchdog and the add/remove helpers need it too.
 sync_supported_ifaces
 
+# The IPv6 guard. A split list with only IPv4 destinations leaves the same
+# sites reachable over IPv6 straight through the WAN, which is a leak the
+# address-based policy cannot see. The option is off by default - a household
+# with native IPv6 may want that traffic outside the tunnel - and is managed as
+# one fw4 rule so it survives a firewall reload and is easy to remove.
+sync_v6_guard() {
+	local want=$1 changed=0
+	if [ "$want" != 1 ]; then
+		if uci -q get firewall.awgsplit_v6 >/dev/null 2>&1; then
+			uci -q delete firewall.awgsplit_v6
+			changed=1
+		fi
+	elif [ "$(uci -q get firewall.awgsplit_v6.family 2>/dev/null || true)" != 'ipv6' ] || \
+	     [ "$(uci -q get firewall.awgsplit_v6.target 2>/dev/null || true)" != 'REJECT' ] || \
+	     [ "$(uci -q get firewall.awgsplit_v6.proto 2>/dev/null || true)" != 'all' ]; then
+		uci -q delete firewall.awgsplit_v6 2>/dev/null || true
+		uci set firewall.awgsplit_v6=rule
+		uci set firewall.awgsplit_v6.name='awgsplit-v6-guard'
+		uci set firewall.awgsplit_v6.family='ipv6'
+		uci set firewall.awgsplit_v6.proto='all'
+		uci set firewall.awgsplit_v6.src='lan'
+		uci set firewall.awgsplit_v6.dest='wan'
+		uci set firewall.awgsplit_v6.target='REJECT'
+		changed=1
+	fi
+	if [ "$changed" = 1 ]; then
+		uci commit firewall
+		if [ -x /etc/init.d/firewall ]; then
+			/etc/init.d/firewall reload >/dev/null 2>&1 || true
+		fi
+	fi
+}
+
+V6_WANT=0
+if [ "$MODE" = 'split' ] && [ -z "$V6" ] && [ "$BLOCK_V6" = '1' ] && \
+   [ "$(uci -q get awgsplit.main.fail_open 2>/dev/null || true)" != '1' ]; then
+	V6_WANT=1
+fi
+sync_v6_guard "$V6_WANT"
+
 # An earlier build of this app hijacked DNS (53 redirect, 853 reject) to make
 # domain rules work. Address-only routing does not need it, so leftover firewall
 # sections are removed instead of quietly breaking a client's own resolver.
@@ -233,6 +285,9 @@ if [ "$changed_fw" = 1 ]; then
 fi
 
 /etc/init.d/pbr reload >/dev/null 2>&1 || /etc/init.d/pbr restart >/dev/null 2>&1 || true
+# The next boot needs a guard that matches the list just applied; fw4 loads it
+# before pbr starts. This is a file write only - pbr is handling the policy now.
+"$LIB/guard.sh" --write >/dev/null 2>&1 || true
 # The resolver follows the tunnel that now carries traffic. dns.sh decides
 # whether it can (the option is on, the tunnel is healthy, its file carried a
 # DNS line) and is a no-op otherwise.
